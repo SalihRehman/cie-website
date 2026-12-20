@@ -1,0 +1,8 @@
+/*
+ * Stylesheet entry point. Order matters:
+ * tokens -> base/global -> components -> animations (incl. reduced-motion overrides).
+ */
+@import './styles/theme.css';
+@import './styles/global.css';
+@import './styles/components.css';
+@import './styles/animations.css';

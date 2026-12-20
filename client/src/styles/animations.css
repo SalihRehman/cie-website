@@ -1,0 +1,450 @@
+/* ==========================================================================
+   Animations: keyframes, scroll-reveal utilities, page transitions and
+   reduced-motion overrides. Only transform/opacity are animated where
+   possible, so the browser can run them on the GPU.
+   ========================================================================== */
+
+/* ---- Scroll reveal (toggled by IntersectionObserver via .is-visible) ---- */
+.reveal {
+  opacity: 0;
+  transition:
+    opacity 700ms var(--ease-out),
+    transform 700ms var(--ease-out);
+  transition-delay: var(--reveal-delay, 0ms);
+  will-change: opacity, transform;
+}
+
+.reveal--fade-up {
+  transform: translate3d(0, 28px, 0);
+}
+
+.reveal--fade-in {
+  transform: none;
+}
+
+.reveal--slide-left {
+  transform: translate3d(-36px, 0, 0);
+}
+
+.reveal--slide-right {
+  transform: translate3d(36px, 0, 0);
+}
+
+.reveal--zoom {
+  transform: scale(0.96);
+}
+
+.reveal.is-visible {
+  opacity: 1;
+  transform: none;
+  will-change: auto;
+}
+
+/* Cards that also lift/glow on hover: keep those transitions alongside the
+   reveal, and drop the stagger delay once revealed so hovers feel instant. */
+.feature-card.reveal,
+.platform-card.reveal {
+  transition:
+    opacity 700ms var(--ease-out),
+    transform 700ms var(--ease-out),
+    border-color var(--dur-base) var(--ease-out),
+    box-shadow var(--dur-base) var(--ease-out);
+  transition-delay: var(--reveal-delay, 0ms);
+}
+
+.feature-card.reveal.is-visible,
+.platform-card.reveal.is-visible {
+  transition:
+    opacity 700ms var(--ease-out) var(--reveal-delay, 0ms),
+    transform 450ms var(--ease-out),
+    border-color var(--dur-base) var(--ease-out),
+    box-shadow var(--dur-base) var(--ease-out);
+}
+
+/* ---- Load-in helpers for the hero (CSS only, no observer needed) -------- */
+.anim-fade-up {
+  animation: fade-up 900ms var(--ease-out) both;
+  animation-delay: var(--anim-delay, 0ms);
+}
+
+.anim-fade-in {
+  animation: fade-in 1100ms var(--ease-out) both;
+  animation-delay: var(--anim-delay, 0ms);
+}
+
+/* ---- Page transitions --------------------------------------------------- */
+.page-transition {
+  animation: page-in 500ms var(--ease-out) both;
+}
+
+/* ---- Animated gradient text -------------------------------------------- */
+.gradient-text--animated {
+  background-image: var(--grad-brand-wide);
+  background-size: 300% 100%;
+  animation: gradient-pan 8s linear infinite;
+}
+
+/* ---- Spinner for busy buttons ------------------------------------------ */
+.spin {
+  animation: spin 900ms linear infinite;
+}
+
+/* ==========================================================================
+   Keyframes
+   ========================================================================== */
+
+@keyframes fade-up {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 20px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes page-in {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 12px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes panel-in {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 14px, 0) scale(0.99);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes pop-in {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 10px, 0) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes slide-in-right {
+  from {
+    transform: translate3d(100%, 0, 0);
+  }
+  to {
+    transform: none;
+  }
+}
+
+@keyframes slide-in-up {
+  from {
+    transform: translate3d(0, 100%, 0);
+  }
+  to {
+    transform: none;
+  }
+}
+
+@keyframes gradient-pan {
+  from {
+    background-position: 0% 50%;
+  }
+  to {
+    background-position: 300% 50%;
+  }
+}
+
+@keyframes aurora-1 {
+  0% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  50% {
+    transform: translate3d(12%, 8%, 0) scale(1.15);
+  }
+  100% {
+    transform: translate3d(-6%, 14%, 0) scale(0.95);
+  }
+}
+
+@keyframes aurora-2 {
+  0% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  50% {
+    transform: translate3d(-14%, 10%, 0) scale(1.1);
+  }
+  100% {
+    transform: translate3d(-4%, -10%, 0) scale(1.2);
+  }
+}
+
+@keyframes aurora-3 {
+  0% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  50% {
+    transform: translate3d(10%, -12%, 0) scale(1.2);
+  }
+  100% {
+    transform: translate3d(-12%, -4%, 0) scale(0.9);
+  }
+}
+
+@keyframes float {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0);
+  }
+  50% {
+    transform: translate3d(0, -14px, 0);
+  }
+}
+
+@keyframes float-soft {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) rotate(0deg);
+  }
+  50% {
+    transform: translate3d(0, -8px, 0) rotate(-0.4deg);
+  }
+}
+
+@keyframes pulse-ring {
+  0% {
+    transform: scale(1);
+    opacity: 0.7;
+  }
+  80%,
+  100% {
+    transform: scale(2.6);
+    opacity: 0;
+  }
+}
+
+@keyframes ripple {
+  to {
+    transform: scale(1);
+    opacity: 0;
+  }
+}
+
+@keyframes shimmer {
+  from {
+    background-position: 100% 50%;
+  }
+  to {
+    background-position: 0% 50%;
+  }
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes dash-flow {
+  from {
+    stroke-dashoffset: 0.2;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes dash-travel {
+  from {
+    stroke-dashoffset: 270;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes nudge {
+  0%,
+  100% {
+    transform: translateX(0);
+    opacity: 0.6;
+  }
+  50% {
+    transform: translateX(3px);
+    opacity: 1;
+  }
+}
+
+@keyframes scroll-wheel {
+  0% {
+    transform: translateY(0);
+    opacity: 1;
+  }
+  80%,
+  100% {
+    transform: translateY(12px);
+    opacity: 0;
+  }
+}
+
+@keyframes mock-row {
+  0% {
+    opacity: 0.35;
+    transform: translate3d(-6px, 0, 0);
+  }
+  8%,
+  80% {
+    opacity: 1;
+    transform: none;
+  }
+  100% {
+    opacity: 0.35;
+  }
+}
+
+@keyframes mock-progress {
+  0% {
+    transform: scaleX(0);
+    opacity: 1;
+  }
+  10% {
+    transform: scaleX(1);
+    opacity: 1;
+  }
+  18%,
+  100% {
+    transform: scaleX(1);
+    opacity: 0;
+  }
+}
+
+@keyframes state-glow {
+  0%,
+  60%,
+  100% {
+    border-color: var(--border-strong);
+    color: var(--text-muted);
+    box-shadow: none;
+  }
+  20%,
+  40% {
+    border-color: var(--border-glow);
+    color: var(--text);
+    box-shadow: 0 0 18px -4px rgba(99, 102, 241, 0.7);
+  }
+}
+
+@keyframes glow-shift {
+  from {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  to {
+    transform: translate3d(4%, -4%, 0) scale(1.1);
+  }
+}
+
+@keyframes toast-in {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 16px, 0) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes toast-out {
+  to {
+    opacity: 0;
+    transform: translate3d(24px, 0, 0) scale(0.98);
+  }
+}
+
+@keyframes toast-progress {
+  from {
+    transform: scaleX(1);
+  }
+  to {
+    transform: scaleX(0);
+  }
+}
+
+@keyframes event-in {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, -8px, 0);
+    background: rgba(99, 102, 241, 0.25);
+  }
+  40% {
+    opacity: 1;
+    transform: none;
+    background: rgba(99, 102, 241, 0.18);
+  }
+  100% {
+    background: transparent;
+  }
+}
+
+/* ==========================================================================
+   Reduced motion: switch off decorative motion and keep everything visible.
+   ========================================================================== */
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    transition-delay: 0ms !important;
+    scroll-behavior: auto !important;
+  }
+
+  .reveal,
+  .pipeline__step {
+    opacity: 1 !important;
+    transform: none !important;
+  }
+
+  .pipeline__line--track {
+    stroke-dashoffset: 0 !important;
+  }
+
+  .fv-bar__fill {
+    transform: none !important;
+  }
+
+  .cursor-glow,
+  .orb,
+  .state-flow__pulse,
+  .ripple {
+    display: none !important;
+  }
+
+  .hero__aurora,
+  .hero__visual {
+    transform: none !important;
+  }
+}

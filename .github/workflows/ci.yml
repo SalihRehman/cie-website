@@ -1,0 +1,75 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  client-build:
+    name: Install + client build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Install root dependencies
+        run: npm install --no-audit --no-fund
+
+      - name: Install server dependencies
+        run: npm install --prefix server --no-audit --no-fund
+
+      - name: Install client dependencies
+        run: npm install --prefix client --no-audit --no-fund
+
+      - name: Build client (warnings fail the build)
+        run: npm run build
+        env:
+          CI: true
+
+  api-smoke:
+    name: API smoke test (PostgreSQL)
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: cie_demo
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/cie_demo
+      PORT: 4000
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Install server dependencies
+        run: npm install --prefix server --no-audit --no-fund
+
+      - name: Create schema + seed
+        run: npm run setup --prefix server
+
+      - name: Start API and exercise the endpoints
+        run: |
+          node server/index.js &
+          for i in $(seq 1 20); do curl -fs http://localhost:4000/api/health && break; sleep 1; done
+          curl -fs http://localhost:4000/api/source-items > /dev/null
+          curl -fs -X POST http://localhost:4000/api/source-items/1/classify > /dev/null
+          curl -fs -X POST -H "Content-Type: application/json" -d '{"platform":"x"}' http://localhost:4000/api/source-items/1/generate > /dev/null
+          curl -fs -X POST http://localhost:4000/api/generated-contents/3/approve > /dev/null
+          curl -fs "http://localhost:4000/api/pipeline-events?limit=5" > /dev/null
+          echo "API smoke test passed"
