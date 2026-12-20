@@ -1,9 +1,10 @@
 /**
  * Database setup: creates the database if it does not exist, then runs
- * schema.sql and seed.sql. Safe to re-run (it resets the demo data).
+ * schema.sql (idempotent migration) and seed.sql (resets demo rows only).
+ * Safe to re-run: users, brands, connections and real content are kept.
  *
  *   npm run db:setup        (from the repository root)
- *   npm run setup           (from /server)
+ *   npm run db:reset        DROPS ALL TABLES first (reset.sql), then sets up
  */
 const fs = require('fs');
 const path = require('path');
@@ -12,6 +13,8 @@ const { buildConfig, pool } = require('../db');
 
 const SCHEMA = path.join(__dirname, 'schema.sql');
 const SEED = path.join(__dirname, 'seed.sql');
+const RESET = path.join(__dirname, 'reset.sql');
+const WANT_RESET = process.argv.includes('--reset');
 
 /** Return the target database name and a config for the `postgres` maintenance DB. */
 function adminTarget(config) {
@@ -59,6 +62,10 @@ async function main() {
   const client = new Client(config);
   await client.connect();
   try {
+    if (WANT_RESET) {
+      console.log('[setup] --reset: dropping all CIE tables ...');
+      await client.query(fs.readFileSync(RESET, 'utf8'));
+    }
     console.log('[setup] Applying schema.sql ...');
     await client.query(fs.readFileSync(SCHEMA, 'utf8'));
 
@@ -69,7 +76,10 @@ async function main() {
       `SELECT
          (SELECT COUNT(*)::int FROM source_items) AS source_items,
          (SELECT COUNT(*)::int FROM generated_contents) AS generated_contents,
-         (SELECT COUNT(*)::int FROM pipeline_events) AS pipeline_events`
+         (SELECT COUNT(*)::int FROM pipeline_events) AS pipeline_events,
+         (SELECT COUNT(*)::int FROM users) AS users,
+         (SELECT COUNT(*)::int FROM brands) AS brands,
+         (SELECT COUNT(*)::int FROM platform_connections) AS connections`
     );
     console.log('[setup] Done:', rows[0]);
   } finally {

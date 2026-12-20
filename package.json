@@ -2,13 +2,15 @@
   "name": "cie-website",
   "version": "1.0.0",
   "private": true,
-  "description": "Marketing + documentation website for CIE — Content Intelligence Engine, with an interactive PostgreSQL-backed pipeline demo.",
+  "description": "CIE — Content Intelligence Engine: marketing + docs site, PostgreSQL pipeline demo, and a working app with real AI generation, OAuth connections and social publishing.",
   "license": "MIT",
   "scripts": {
     "install:all": "npm install && npm install --prefix server && npm install --prefix client",
     "db:setup": "npm run setup --prefix server",
-    "dev": "concurrently -n server,client -c cyan,magenta \"npm run dev --prefix server\" \"npm start --prefix client\"",
+    "db:reset": "npm run reset --prefix server",
+    "dev": "concurrently -n server,worker,client -c cyan,yellow,magenta \"npm run dev --prefix server\" \"npm run worker:dev --prefix server\" \"npm start --prefix client\"",
     "server": "npm run dev --prefix server",
+    "worker": "npm run worker --prefix server",
     "client": "npm start --prefix client",
     "build": "npm run build --prefix client",
     "start": "npm start --prefix server"

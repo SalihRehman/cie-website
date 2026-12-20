@@ -4,6 +4,7 @@ import ThemeToggle from './ThemeToggle';
 import { Icon, Logo } from './Icon';
 import useScrollSpy from '../hooks/useScrollSpy';
 import { LANDING_NAV } from '../data/content';
+import useAuth from '../hooks/useAuth';
 
 const LANDING_IDS = LANDING_NAV.map((n) => n.id);
 const NO_IDS = [];
@@ -14,7 +15,10 @@ const NO_IDS = [];
  */
 export default function Navbar({ onOpenSearch }) {
   const location = useLocation();
+  const { status, logout } = useAuth();
+  const signedIn = status === 'authenticated';
   const isLanding = location.pathname === '/';
+  const isAppPage = /^\/(dashboard|brands|login|register)(\/|$)/.test(location.pathname);
   const [scrolled, setScrolled] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const activeSection = useScrollSpy(isLanding ? LANDING_IDS : NO_IDS, { offset: 160 });
@@ -77,6 +81,14 @@ export default function Navbar({ onOpenSearch }) {
       <NavLink to="/demo" className={({ isActive }) => `nav-link${isActive ? ' is-active' : ''}`}>
         Demo
       </NavLink>
+      {signedIn && (
+        <NavLink
+          to="/dashboard"
+          className={({ isActive }) => `nav-link${isActive || location.pathname.startsWith('/brands/') ? ' is-active' : ''}`}
+        >
+          Dashboard
+        </NavLink>
+      )}
     </>
   );
 
@@ -92,8 +104,12 @@ export default function Navbar({ onOpenSearch }) {
         </Link>
 
         <div className="navbar__links">
-          {sectionLinks}
-          <span className="navbar__divider" aria-hidden="true" />
+          {!isAppPage && (
+            <>
+              {sectionLinks}
+              <span className="navbar__divider" aria-hidden="true" />
+            </>
+          )}
           {pageLinks}
         </div>
 
@@ -104,9 +120,15 @@ export default function Navbar({ onOpenSearch }) {
             <kbd className="kbd">Ctrl K</kbd>
           </button>
           <ThemeToggle />
-          <Link to="/demo" className="btn btn--primary btn--sm navbar__cta">
-            Try demo
-          </Link>
+          {signedIn ? (
+            <button type="button" className="btn btn--ghost btn--sm navbar__cta" onClick={logout}>
+              <Icon name="logout" size={14} /> Sign out
+            </button>
+          ) : (
+            <Link to="/login" className="btn btn--primary btn--sm navbar__cta">
+              Sign in
+            </Link>
+          )}
           <button
             type="button"
             className={`hamburger${drawerOpen ? ' is-open' : ''}`}
@@ -150,6 +172,20 @@ export default function Navbar({ onOpenSearch }) {
           <NavLink to="/demo" className={({ isActive }) => `drawer__link${isActive ? ' is-active' : ''}`}>
             <Icon name="play" size={18} /> Pipeline demo
           </NavLink>
+          {signedIn ? (
+            <>
+              <NavLink to="/dashboard" className={({ isActive }) => `drawer__link${isActive ? ' is-active' : ''}`}>
+                <Icon name="layers" size={18} /> Dashboard
+              </NavLink>
+              <button type="button" className="drawer__link drawer__link--button" onClick={logout}>
+                <Icon name="logout" size={18} /> Sign out
+              </button>
+            </>
+          ) : (
+            <NavLink to="/login" className={({ isActive }) => `drawer__link${isActive ? ' is-active' : ''}`}>
+              <Icon name="lock" size={18} /> Sign in
+            </NavLink>
+          )}
         </div>
         <button
           type="button"

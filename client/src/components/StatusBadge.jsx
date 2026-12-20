@@ -1,7 +1,7 @@
 import { humanizeStatus } from '../utils/format';
 
 /** Statuses that represent "something is happening / waiting": shown with a pulsing dot. */
-const LIVE = new Set(['NEW', 'NEEDS_REVIEW', 'SCHEDULED', 'ONLINE', 'CHECKING', 'LIVE']);
+const LIVE = new Set(['NEW', 'NEEDS_REVIEW', 'SCHEDULED', 'PUBLISHING', 'ONLINE', 'CHECKING', 'LIVE', 'NEEDS_RECONNECT']);
 
 /**
  * Pill-shaped status badge. Colours come from `.badge--{status}` in components.css.

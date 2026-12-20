@@ -1,8 +1,11 @@
 /**
  * CIE website API — Express + PostgreSQL.
  *
- * Serves the REST API used by the Pipeline Simulator demo and, when a
+ * Serves the public demo API (Pipeline Simulator), the authenticated product
+ * API (brands, sources, review, OAuth connections, publishing) and, when a
  * production build of the client exists, the React app itself.
+ *
+ * Scheduled publishing runs in a separate process: `npm run worker`.
  */
 const fs = require('fs');
 const path = require('path');
@@ -14,17 +17,32 @@ const { HttpError } = require('./lib/http');
 const sourceItemsRouter = require('./routes/sourceItems');
 const generatedContentsRouter = require('./routes/generatedContents');
 const eventsRouter = require('./routes/events');
+const authRouter = require('./routes/auth');
+const brandsRouter = require('./routes/brands');
+const oauthRouter = require('./routes/oauth');
+const publishRouter = require('./routes/publish');
+const { describeProviders } = require('./ai/factory');
+const { describeAdapters } = require('./adapters');
+const { isEncryptionConfigured } = require('./crypto');
+const { isAuthConfigured } = require('./auth');
 
 const app = express();
 const PORT = Number(process.env.PORT) || 4000;
 const startedAt = Date.now();
 
-const allowedOrigins = (process.env.CLIENT_ORIGIN || 'http://localhost:3000')
+const allowedOrigins = [process.env.CLIENT_ORIGIN || 'http://localhost:3000', process.env.FRONTEND_URL || '']
+  .join(',')
   .split(',')
   .map((o) => o.trim())
-  .filter(Boolean);
+  .filter((o, i, all) => o && all.indexOf(o) === i);
 
 app.disable('x-powered-by');
+app.set('trust proxy', process.env.TRUST_PROXY === 'true');
+app.use((req, res, next) => {
+  res.set('X-Content-Type-Options', 'nosniff');
+  res.set('Referrer-Policy', 'strict-origin-when-cross-origin');
+  next();
+});
 app.use(
   cors({
     origin(origin, callback) {
@@ -50,7 +68,20 @@ app.get('/api/health', async (req, res) => {
               (SELECT COUNT(*)::int FROM generated_contents) AS generated_contents,
               (SELECT COUNT(*)::int FROM pipeline_events) AS pipeline_events`
     );
-    res.json({ ...base, status: 'ok', database: 'connected', ...rows[0] });
+    const ai = describeProviders();
+    res.json({
+      ...base,
+      status: 'ok',
+      database: 'connected',
+      ...rows[0],
+      demo_ai: { provider: ai.demo, live: ai.demo !== 'simulated' },
+      features: {
+        auth: isAuthConfigured(),
+        encryption: isEncryptionConfigured(),
+        ai_default: ai.default,
+        platforms: describeAdapters().map((a) => ({ key: a.key, configured: a.configured })),
+      },
+    });
   } catch (err) {
     res.status(503).json({
       ...base,
@@ -65,6 +96,10 @@ app.get('/api/health', async (req, res) => {
 app.use('/api/source-items', sourceItemsRouter);
 app.use('/api/generated-contents', generatedContentsRouter);
 app.use('/api/pipeline-events', eventsRouter);
+app.use('/api/auth', authRouter);
+app.use('/api', oauthRouter);
+app.use('/api', publishRouter);
+app.use('/api', brandsRouter);
 
 app.use('/api', (req, res) => {
   res.status(404).json({ error: `No API route for ${req.method} ${req.originalUrl}` });
@@ -85,7 +120,7 @@ app.use((err, req, res, next) => {
     return res.status(400).json({ error: 'Request body is not valid JSON.' });
   }
   if (err instanceof HttpError) {
-    return res.status(err.status).json({ error: err.message, details: err.details });
+    return res.status(err.status).json({ error: err.message, details: err.details || null });
   }
   // Connection-level PostgreSQL failures
   if (['ECONNREFUSED', 'ENOTFOUND', '57P03', '3D000', '28P01'].includes(err.code)) {
@@ -105,6 +140,14 @@ app.use((err, req, res, next) => {
 const server = app.listen(PORT, () => {
   console.log(`[api] CIE API listening on http://localhost:${PORT}`);
   console.log(`[api] CORS origins: ${allowedOrigins.join(', ')}`);
+  const ai = describeProviders();
+  console.log(`[api] AI default: ${ai.default} | demo: ${ai.demo} | auth: ${isAuthConfigured() ? 'on' : 'JWT_SECRET missing'} | encryption: ${isEncryptionConfigured() ? 'on' : 'ENCRYPTION_KEY missing'}`);
+  const platforms = describeAdapters().map((a) => `${a.key}=${a.configured ? 'ready' : 'not configured'}`);
+  console.log(`[api] Platforms: ${platforms.join(', ')}`);
+  if (process.env.RUN_WORKER_IN_API === 'true') {
+    // Convenience for single-process deployments; normally run `npm run worker`.
+    require('./jobs/inProcessWorker').start();
+  }
 });
 
 // --- Graceful shutdown ------------------------------------------------------

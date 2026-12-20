@@ -1,4 +1,4 @@
-# CIE — Content Intelligence Engine · Website
+# CIE — Content Intelligence Engine
 
 > AI-powered content pipeline from source to social.
 
@@ -9,82 +9,334 @@
 ![Plain CSS](https://img.shields.io/badge/CSS-plain-1572b6?logo=css3&logoColor=white)
 ![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)
 
-A marketing and documentation website for **CIE (Content Intelligence Engine)**. It includes an interactive
-**Pipeline Simulator** backed by PostgreSQL. CIE monitors RSS and HTML sources, classifies and scores
-content, drafts on-brand posts with OpenAI, Anthropic or Gemini, runs rubric-based quality checks, routes drafts
-through human review, and publishes to Meta, LinkedIn and X.
+CIE watches RSS and HTML sources, classifies and scores each item, drafts on-brand posts with **OpenAI, Anthropic
+or Gemini**, quality-checks them, sends them through human review and **publishes them to Facebook Pages,
+Instagram Business, LinkedIn and X** through each platform's official API. Each publish returns the real post URL.
 
-The site is built with **plain JavaScript, React 18 (Create React App), plain CSS, Express and PostgreSQL
-(`pg`, raw SQL)**. It uses no TypeScript, Tailwind, ORM, or UI/animation libraries.
+This repository has two parts:
+
+- **The website:** a landing page, the full documentation and a public **Pipeline Simulator** demo.
+- **The app:** accounts, brands, sources, a review queue and OAuth connections, plus a background worker that
+  publishes on schedule.
+
+Built with **plain JavaScript, React 18 (Create React App), plain CSS, Express and PostgreSQL (`pg`, raw SQL)**.
+It uses no TypeScript, Tailwind, ORM, or UI or animation libraries.
+
+---
+
+## Contents
+
+- [Screenshots](#screenshots)
+- [What's inside](#whats-inside)
+- [Quick start](#quick-start)
+- [Credential setup guide](#credential-setup-guide)
+- [Connect accounts and make your first real post](#connect-accounts-and-make-your-first-real-post)
+- [Publishing and the worker](#publishing-and-the-worker)
+- [Security and token safety](#security-and-token-safety)
+- [API endpoints](#api-endpoints)
+- [Scripts](#scripts)
+- [Project structure](#project-structure)
+- [Database schema](#database-schema)
+- [Troubleshooting](#troubleshooting)
 
 ---
 
 ## Screenshots
 
-| Landing (dark) | Features (bento) |
+| Dashboard | Review queue |
 | --- | --- |
-| ![Landing page](docs/screenshots/landing.png) | ![Features](docs/screenshots/features.png) |
+| ![Dashboard](docs/screenshots/app-dashboard.png) | ![Review queue](docs/screenshots/app-review.png) |
 
-| Docs: status flow | Demo: Pipeline Simulator |
+| Connections | Sources |
 | --- | --- |
-| ![Docs](docs/screenshots/docs.png) | ![Demo](docs/screenshots/demo.png) |
+| ![Connections](docs/screenshots/app-connections.png) | ![Sources](docs/screenshots/app-sources.png) |
 
-<p align="center"><img src="docs/screenshots/mobile.png" alt="Mobile landing page" width="260"></p>
+| Landing (dark) | Docs: status flow | Demo: Pipeline Simulator |
+| --- | --- | --- |
+| ![Landing page](docs/screenshots/landing.png) | ![Docs](docs/screenshots/docs.png) | ![Demo](docs/screenshots/demo.png) |
 
 ---
 
 ## What's inside
 
+### Website (public)
+
 | Page | What it shows |
 | --- | --- |
-| **Landing** (`/`) | Aurora hero with count-up stats and a live mock pipeline, the animated 8-step pipeline (Monitor → Extract → Classify → Relevance → Strategy → Generate → QC → Publish), bento feature grid, interactive architecture tabs, data-flow strip, platform cards and CTA footer |
-| **Docs** (`/docs`) | Tabbed and sidebar reference: Architecture, Workflows, Status Flow (SVG state diagram), Database Models, API Reference, Auth & Multi-Tenancy, AI System, Brand Context, Background Jobs, Publishing, Business Rules, Limitations, Configuration, Knowledge Map. Includes scroll-spy, collapsible groups, code blocks with copy and **Ctrl/Cmd + K** search |
-| **Demo** (`/demo`) | **Demo — simulated AI.** Source items loaded from PostgreSQL. You can **Classify** (NEW → CLASSIFIED), **Generate** a platform draft (runs a simulated rubric QC) and **Approve** (→ APPROVED). Includes a live `pipeline_events` feed (5 s polling), a details drawer, toasts and skeleton loaders |
+| **Landing** (`/`) | Hero, the animated 8-step pipeline, feature grid, architecture tabs, platform cards |
+| **Docs** (`/docs`) | Architecture, workflows, status flow, data model, API, AI system, jobs, publishing, business rules. **Ctrl/Cmd + K** opens search |
+| **Demo** (`/demo`) | Seeded source items you can **Classify → Generate → Approve**, with a live event feed. Uses simulated AI unless `DEMO_USE_REAL_AI=true` |
 
-Frontend features include dark/light theme (persisted), glassmorphism, IntersectionObserver scroll reveals,
-stagger animations, SVG stroke-dash connectors, a scroll progress bar, back-to-top, ripple and magnetic buttons,
-a cursor glow, route-level `React.lazy` code splitting, page fade transitions, `prefers-reduced-motion` support,
-a focus trap in dialogs, keyboard-navigable tabs and palette, and responsive breakpoints at 640 / 1024 / 1440 px.
+### App (sign-in required)
+
+| Route | What you do there |
+| --- | --- |
+| `/register`, `/login` | Create an account (email and password; scrypt hashing; JWT session) |
+| `/dashboard` | Create and manage brands: name, tone of voice, audience and AI provider |
+| `/brands/:id/sources` | Add RSS/Atom feeds or web pages, fetch them, then **Classify** items and **Generate** drafts for chosen platforms |
+| `/brands/:id/review` | Edit drafts, see QC results, **Approve / Reject**, **Publish now** or **Schedule**. Refreshes every 5 s |
+| `/brands/:id/connections` | **Connect** Meta, LinkedIn and X with OAuth. Shows the status of each connection; you can disconnect from here |
+| `/brands/:id/results` | Published, failed and scheduled posts with **real post links**, every attempt and the raw platform response. Refreshes every 5 s |
+
+Content status flow:
+
+```
+DRAFT ──► NEEDS_REVIEW ──► APPROVED ──► SCHEDULED ──► PUBLISHING ──► PUBLISHED
+  │            │              │                            │
+  └────────────┴──► REJECTED  └──► (publish now) ──────────┴──► FAILED
+```
+
+- A failed quality check sends a draft to `NEEDS_REVIEW`.
+- Any edit to a draft sends it back to review.
+- Only `APPROVED` content can be published.
 
 ---
 
-## Prerequisites
+## Quick start
 
-- **Node.js ≥ 18.18** (tested on Node 20 and 24) and npm
-- **PostgreSQL ≥ 13** running locally (or any reachable instance)
+### Prerequisites
 
----
+- **Node.js ≥ 18.18** (tested on 20 and 24) and npm
+- **PostgreSQL ≥ 13**
 
-## Setup
+### Setup
 
 ```bash
 # 1. Clone
-git clone https://github.com/<user>/cie-website.git
+git clone https://github.com/SalihRehman/cie-website.git
 cd cie-website
 
-# 2. Configure environment
+# 2. Configure environment (the real .env is git-ignored)
 cp .env.example .env
-#    then edit DATABASE_URL, e.g.
-#    DATABASE_URL=postgresql://postgres:your_password@localhost:5432/cie_demo
 
-# 3. Install root, server and client dependencies
+# 3. Generate the two required secrets and paste them into .env
+node -e "console.log('JWT_SECRET=' + require('crypto').randomBytes(48).toString('base64url'))"
+node -e "console.log('ENCRYPTION_KEY=' + require('crypto').randomBytes(32).toString('hex'))"
+#    then set DATABASE_URL, e.g. postgresql://postgres:your_password@localhost:5432/cie_demo
+#    and an AI key (GEMINI_API_KEY / OPENAI_API_KEY / ANTHROPIC_API_KEY) or AI_PROVIDER=simulated
+
+# 4. Install root, server and client dependencies
 npm run install:all
 
-# 4. Create the database (if missing), schema and seed data
+# 5. Create the database if it is missing, then apply the schema and demo seed (safe to re-run)
 npm run db:setup
 
-# 5. Start API (http://localhost:4000) + React dev server (http://localhost:3000)
+# 6. Start the API (:4000), the publishing worker and the React dev server (:3000)
 npm run dev
 ```
 
-Open <http://localhost:3000>. `npm run db:setup` is safe to re-run: it resets the demo data.
+Open <http://localhost:3000> and click **Get started** to register.
+
+The API logs which features are configured at startup. You can also call `GET /api/health` to check.
+
+- **Without OAuth credentials:** everything except connecting accounts works. Each connection card names the
+  variables that are missing.
+- **Without an AI key:** set `AI_PROVIDER=simulated`.
 
 ### Production-style run
 
 ```bash
-npm run build   # builds client/build
-npm start       # Express serves the API and the built client on http://localhost:4000
+npm run build     # builds client/build
+npm start         # API on :4000, also serves the built client
+npm run worker    # in a second process: the scheduled-publishing worker
 ```
+
+If you would rather run a single process, set `RUN_WORKER_IN_API=true` to run the worker inside the API.
+
+---
+
+## Credential setup guide
+
+Every value goes in the root `.env`; restart the API and worker after changing it.
+
+**Never paste these values into chats, issues or commits.**
+
+### Core (required for the app)
+
+| Variable | How to get it |
+| --- | --- |
+| `DATABASE_URL` | Your PostgreSQL connection string. `npm run db:setup` creates the database |
+| `JWT_SECRET` | At least 32 random characters. See the command above |
+| `ENCRYPTION_KEY` | Exactly 64 hex characters (32 bytes) for AES-256-GCM. See the command above. **If you change it, every stored token becomes unreadable and all accounts must be reconnected** |
+| `APP_BASE_URL` / `FRONTEND_URL` | `http://localhost:4000` / `http://localhost:3000` locally; your public URLs in production |
+
+### AI providers
+
+Choose the default with `AI_PROVIDER` (`gemini`, `openai`, `anthropic` or `simulated`). Each brand can override it.
+Only providers that have a key can be selected.
+
+| Provider | Key | Where to get it | Default model (override) |
+| --- | --- | --- | --- |
+| Gemini | `GEMINI_API_KEY` | <https://aistudio.google.com/apikey> | `gemini-3.5-flash-lite` (`GEMINI_MODEL`) |
+| OpenAI | `OPENAI_API_KEY` | <https://platform.openai.com/api-keys> | `gpt-4.1-mini` (`OPENAI_MODEL`) |
+| Anthropic | `ANTHROPIC_API_KEY` | <https://platform.claude.com/settings/keys> | `claude-opus-5-5` (`ANTHROPIC_MODEL`) |
+
+How failures are handled:
+
+- If a provider call fails or returns invalid JSON (even after one repair attempt), CIE falls back to the
+  simulated engine.
+- The draft is then marked `NEEDS_REVIEW` with the reason, so nothing unchecked can be published.
+- Anthropic calls use the official `@anthropic-ai/sdk`. They have server-side refusal fallbacks enabled
+  (`fallbacks: "default"`).
+
+### Meta: Facebook Pages + Instagram Business
+
+1. Go to <https://developers.facebook.com/apps> → **Create app** → **Business**. Add the **Facebook Login for
+   Business** product.
+2. Under **Facebook Login → Settings**, add the **Valid OAuth Redirect URI**
+   `http://localhost:4000/api/oauth/meta/callback`.
+3. In **App settings → Basic**, copy the **App ID** to `META_APP_ID` and the **App Secret** to `META_APP_SECRET`.
+4. Set `META_REDIRECT_URI` to the same callback URL.
+5. CIE requests these permissions: `pages_show_list`, `pages_manage_posts`, `pages_read_engagement`,
+   `instagram_basic`, `instagram_content_publish`, `business_management`.
+6. If you created a Login for Business configuration, put its id in `META_CONFIG_ID`. It replaces the scope list.
+7. Instagram must be a **Professional (Business or Creator) account linked to a Facebook Page**. CIE discovers it
+   through that Page.
+
+**Development mode:** only people with a role on the app (admins, developers, testers) can connect. Posting for
+other users needs **App Review** for `pages_manage_posts` and `instagram_content_publish`, plus Business
+Verification.
+
+`META_GRAPH_VERSION` defaults to `v23.0`. Graph versions retire about two years after release, so check
+<https://developers.facebook.com/docs/graph-api/changelog>.
+
+### LinkedIn
+
+1. Go to <https://www.linkedin.com/developers/apps> → **Create app**. It must be linked to a LinkedIn Page you
+   administer.
+2. On the **Products** tab, request **Sign In with LinkedIn using OpenID Connect** and **Share on LinkedIn**.
+3. On the **Auth** tab, add the redirect URL `http://localhost:4000/api/oauth/linkedin/callback`.
+4. Copy the **Client ID** to `LINKEDIN_CLIENT_ID` and the **Client Secret** to `LINKEDIN_CLIENT_SECRET`. Set
+   `LINKEDIN_REDIRECT_URI`.
+5. Scopes: `openid profile w_member_social`. Posts go to the connected member's profile.
+6. Access tokens last about 60 days. LinkedIn issues refresh tokens only to approved partner apps. When a token
+   expires, the card shows **Reconnect**.
+7. `LINKEDIN_API_VERSION` (YYYYMM) defaults to three months before today. LinkedIn supports each version for
+   about a year.
+
+### X (Twitter)
+
+1. Go to <https://developer.x.com/en/portal/dashboard>, open your Project's App, then **User authentication
+   settings** → **Set up**.
+2. Set **App permissions** to **Read and write**, and choose **Web App** (confidential client) or **Native App**
+   (public client).
+3. Add the **Callback URI** `http://localhost:4000/api/oauth/x/callback` and a website URL.
+4. Copy the **OAuth 2.0 Client ID** to `X_CLIENT_ID`. If you chose Web App, also copy the **Client Secret** to
+   `X_CLIENT_SECRET`; leave it empty for Native App. Set `X_REDIRECT_URI`.
+5. Scopes: `tweet.read tweet.write users.read offline.access`. The OAuth flow uses PKCE (S256). Tokens refresh
+   automatically, and each refresh issues a new refresh token.
+
+Posting requires a paid API plan or pay-per-use credits. The plans and their monthly post limits change often;
+check the current ones at <https://developer.x.com/en/portal/products> before you depend on a volume.
+
+Before posting, CIE checks the 280-character limit using X's counting rules: links count as 23 characters and
+wide characters count as 2.
+
+---
+
+## Connect accounts and make your first real post
+
+1. Set the credentials for at least one platform (above), then restart with `npm run dev`.
+2. Register at <http://localhost:3000/register> and create a brand on the dashboard.
+3. Open **Connections** and click **Connect** on a platform. Approve access on the platform's consent screen;
+   you are sent back with a confirmation toast.
+   - Meta adds one connection per Facebook Page, plus one for each linked Instagram account.
+4. Open **Sources** and add a feed, for example `https://feeds.bbci.co.uk/news/technology/rss.xml`. Click
+   **Fetch**, then **Classify** an item, then **Generate** with the platforms you connected.
+5. Open **Review** and edit the draft if needed.
+   - Instagram requires a public HTTPS image URL; add it in the editor.
+   - Click **Approve**.
+6. Click **Publish now**. Choose an account if the brand has several for that platform.
+   - Or use **Schedule** to pick a time; the worker publishes it.
+7. Open **Results** to see the **View post** link to the live post and the raw response from the platform.
+
+---
+
+## Publishing and the worker
+
+- **Worker:** `npm run worker` (`node jobs/worker.js`) runs with `node-cron` every 30 seconds (`WORKER_CRON`). It
+  claims due jobs with `FOR UPDATE SKIP LOCKED`, so several worker processes can safely run at once.
+- **Retries:** up to 3 attempts, with exponential backoff (1 min, 2 min, …, capped at 1 h, plus jitter). When a
+  platform sends `Retry-After` or `x-rate-limit-reset`, CIE waits at least that long.
+- **Errors that are not retried:**
+  - Validation errors.
+  - Revoked or expired tokens. These mark the connection `needs_reconnect`.
+  - Timeouts. A timed-out request may still have posted, so it is recorded as `unknown_outcome` and never
+    resent automatically. Check the platform, then republish by hand if needed.
+- **Idempotency:** each piece of content can have only one live job (`SCHEDULED`, `PUBLISHING` or `PUBLISHED`) and
+  one `SUCCESS` result. Both rules are enforced by unique database indexes. Duplicate requests return `409`.
+- **Stuck jobs:** a job left in `PUBLISHING` for more than 10 minutes (for example after a crash) is marked
+  `FAILED` with an explanation rather than retried.
+- **Token refresh:** happens inside the worker under a row lock. Disconnecting an account cancels its scheduled
+  jobs.
+- **Audit:** every attempt is written to `publish_results`, with the raw platform response, and to `audit_log`.
+  Tokens and secrets are removed from audit payloads.
+
+| Platform | How CIE posts | Post URL |
+| --- | --- | --- |
+| Facebook Page | `POST /{page-id}/feed` (with `link` if a media URL is set) | `https://www.facebook.com/{page-id}/posts/{post-id}` |
+| Instagram | Create a container, poll until `FINISHED`, then `media_publish`. Single image only | The `permalink` from the Graph API |
+| LinkedIn | `POST /rest/posts` (versioned API) | `https://www.linkedin.com/feed/update/{urn}/` |
+| X | `POST /2/tweets` | `https://x.com/{username}/status/{id}` |
+
+---
+
+## Security and token safety
+
+- **Tokens are encrypted at rest** with AES-256-GCM (random IV per value, authentication tag checked on read).
+  - They are decrypted only in memory, just before an API call.
+  - They are never logged, never written to the audit log and never returned to the browser. The connections
+    API returns only metadata.
+- **OAuth:**
+  - A random `state` value protects against CSRF. It is stored server-side, single-use and expires after
+    15 minutes.
+  - X also uses PKCE; the `code_verifier` is stored encrypted.
+- **Accounts:**
+  - Passwords are hashed with scrypt; sessions use JWT (HS256).
+  - Login and register are rate-limited.
+  - Every app endpoint is scoped to the signed-in user. Another user's rows return `404`.
+- **Source fetching** is guarded against SSRF:
+  - Private and loopback addresses are blocked, and redirects are checked one by one.
+  - Responses are capped at 2 MB.
+- **Secrets stay out of git:** `.env` is git-ignored and `.env.example` contains placeholders only.
+- **Errors** are always JSON in the form `{ "error": "...", "details": ... }`.
+
+---
+
+## API endpoints
+
+Base URL `http://localhost:4000`; the dev client proxies `/api`. 🔒 = needs `Authorization: Bearer <jwt>`.
+
+| Method | Path | Description |
+| --- | --- | --- |
+| `GET` | `/api/health` | DB status, configured features, demo AI mode |
+| `POST` | `/api/auth/register` | `{ email, password }` → `{ token, user }` |
+| `POST` | `/api/auth/login` | `{ email, password }` → `{ token, user }` |
+| `GET` | `/api/auth/me` 🔒 | Current user |
+| `GET` | `/api/ai/providers` 🔒 | Providers and whether each is configured |
+| `GET` `POST` | `/api/brands` 🔒 | List / create brands |
+| `PATCH` `DELETE` | `/api/brands/:id` 🔒 | Update / delete a brand |
+| `GET` `POST` | `/api/brands/:brandId/sources` 🔒 | List / add sources (`{ type: rss\|html, url, name }`) |
+| `POST` | `/api/sources/:id/fetch` 🔒 | Fetch a source now (dedupes by URL) |
+| `DELETE` | `/api/sources/:id` 🔒 | Remove a source |
+| `GET` | `/api/brands/:brandId/source-items` 🔒 | The brand's items |
+| `GET` | `/api/brands/:brandId/generated-contents` 🔒 | Drafts with their latest job and post URL |
+| `POST` | `/api/source-items/:id/classify` | Classify + relevance. Brand items 🔒, demo items public |
+| `POST` | `/api/source-items/:id/generate` | `{ platforms: [...], media_url? }` (or the demo's `{ platform }`) |
+| `PATCH` | `/api/generated-contents/:id` 🔒 | Edit `body` / `media_url`; re-runs checks, back to review |
+| `POST` | `/api/generated-contents/:id/approve` | Approve (brand content 🔒) |
+| `POST` | `/api/generated-contents/:id/reject` 🔒 | Reject |
+| `GET` | `/api/oauth/status` 🔒 | Which platforms are configured (and which variables are missing) |
+| `GET` | `/api/oauth/:platform/connect?brandId=` 🔒 | `{ url }` for the consent screen (`meta`, `linkedin`, `x`) |
+| `GET` | `/api/oauth/:platform/callback` | Platform redirect target; checks `state`, stores encrypted tokens |
+| `GET` | `/api/brands/:brandId/connections` 🔒 | Connections (metadata and status only) |
+| `DELETE` | `/api/connections/:id` 🔒 | Disconnect (cancels its scheduled jobs) |
+| `POST` | `/api/generated-contents/:id/publish-now` 🔒 | `{ connection_id? }` → 201 published / 202 retry scheduled / 409 / 422 / 502 |
+| `POST` | `/api/generated-contents/:id/schedule` 🔒 | `{ scheduled_at, connection_id? }` |
+| `POST` | `/api/publish-jobs/:id/cancel` 🔒 | Cancel a scheduled job |
+| `GET` | `/api/publish-jobs` 🔒 | Jobs (`?brandId`, `?status`) |
+| `GET` | `/api/publish-results` 🔒 | Attempts with raw responses (`?brandId`) |
+| `GET` | `/api/source-items`, `/api/generated-contents`, `/api/pipeline-events` | Public demo data |
 
 ---
 
@@ -93,39 +345,12 @@ npm start       # Express serves the API and the built client on http://localhos
 | Where | Script | Description |
 | --- | --- | --- |
 | root | `npm run install:all` | Install root, `server/` and `client/` dependencies |
-| root | `npm run db:setup` | Run `server/db/setup.js` (create DB if needed, apply `schema.sql` + `seed.sql`) |
-| root | `npm run dev` | API (`node --watch`) and CRA dev server together via `concurrently` |
-| root | `npm run server` / `npm run client` | Start one side only |
-| root | `npm run build` | Production build of the React client |
-| root | `npm start` | Start the API (also serves `client/build` if present) |
-| server | `npm run dev` / `npm start` / `npm run setup` | Watch mode / start / DB setup |
-| client | `npm start` / `npm run build` | CRA dev server / production build |
-
----
-
-## API endpoints
-
-Base URL: `http://localhost:4000`. All responses are JSON. The client dev server proxies `/api` to it.
-
-| Method | Path | Description | Success | Errors |
-| --- | --- | --- | --- | --- |
-| `GET` | `/api/health` | API + database status and row counts | 200 | 503 if DB unreachable |
-| `GET` | `/api/source-items` | Source items with their generated drafts (`?status=NEW\|CLASSIFIED\|GENERATED\|APPROVED`) | 200 | 400 bad filter |
-| `POST` | `/api/source-items/:id/classify` | Simulated classification + relevance; `NEW → CLASSIFIED` | 200 | 400, 404, 409 if not NEW |
-| `POST` | `/api/source-items/:id/generate` | Body `{ "platform": "linkedin" \| "x" \| "facebook" \| "instagram" }`; creates a draft and runs QC (fail → `NEEDS_REVIEW`) | 201 | 400, 404, 409 if still NEW |
-| `POST` | `/api/generated-contents/:id/approve` | `DRAFT \| NEEDS_REVIEW → APPROVED` (source item → APPROVED) | 200 | 400, 404, 409 |
-| `GET` | `/api/generated-contents` | Latest drafts (`?limit`) | 200 | |
-| `GET` | `/api/pipeline-events` | Event feed, newest first (`?limit=1..200`, `?since_id`) | 200 | 400 |
-
-All queries are parameterized. State changes run inside transactions with row locks (`SELECT … FOR UPDATE`) and
-write a `pipeline_events` row.
-
-### Simulated AI rules (no provider calls)
-
-- **Classify:** keyword scoring against predefined categories, plus a deterministic relevance score.
-- **Generate:** template drafts per platform. **X drafts are hard-limited to 280 characters.**
-- **QC rubric:** character limit, relevance ≥ 0.60, hashtags, call to action, media. **Instagram requires media**
-  (the demo never attaches any), so Instagram drafts always go to `NEEDS_REVIEW`. **Failed QC → `NEEDS_REVIEW`.**
+| root | `npm run db:setup` | Create the DB if needed, migrate the schema (idempotent) and reseed the demo rows. Keeps app data |
+| root | `npm run db:reset` | **Drop all tables**, then set up again from scratch |
+| root | `npm run dev` | API (watch mode), worker and CRA dev server together |
+| root | `npm run server` / `worker` / `client` | Start one part only |
+| root | `npm run build` / `npm start` | Build the client / start the API (serves `client/build`) |
+| server | `npm run worker` | `node jobs/worker.js`: the publishing worker |
 
 ---
 
@@ -133,67 +358,62 @@ write a `pipeline_events` row.
 
 ```
 cie-website/
-├── README.md
-├── package.json              # root scripts (install:all, db:setup, dev, build, start)
-├── .env.example
-├── .gitignore
-├── LICENSE
-├── docs/screenshots/         # README images
+├── .env.example                  # every variable, with placeholders
 ├── server/
-│   ├── package.json
-│   ├── index.js              # Express app, CORS, health, errors, static client build
-│   ├── db.js                 # pg Pool + transaction helper
-│   ├── lib/
-│   │   ├── http.js           # HttpError, id parsing, async handler, event logger
-│   │   └── simulatedAi.js    # deterministic classify / generate / QC
-│   ├── routes/
-│   │   ├── sourceItems.js
-│   │   ├── generatedContents.js
-│   │   └── events.js
-│   └── db/
-│       ├── setup.js
-│       ├── schema.sql
-│       └── seed.sql
-├── client/
-│   ├── package.json          # CRA (react-scripts), proxy → :4000
-│   ├── public/
-│   │   ├── index.html
-│   │   └── favicon.svg
-│   └── src/
-│       ├── index.js
-│       ├── App.jsx
-│       ├── index.css
-│       ├── styles/           # theme.css, global.css, components.css, animations.css
-│       ├── hooks/            # useScrollReveal, useScrollSpy, useTheme, useToast, useCountUp
-│       ├── components/       # Navbar, Footer, Hero, FeatureCard, PipelineDiagram, ArchitectureCards,
-│       │                     # DocsSidebar, DocsSection, CodeBlock, ThemeToggle, StatusBadge, EventFeed,
-│       │                     # Toast, Modal, Skeleton, ScrollProgress, BackToTop, CommandPalette,
-│       │                     # AnimatedCounter, RevealOnScroll, Icon
-│       ├── pages/            # LandingPage, DocsPage, DemoPage
-│       ├── utils/            # api.js, format.js
-│       └── data/content.js   # all site + documentation copy
-└── .github/workflows/ci.yml  # install + client build, API smoke test on Postgres 16
+│   ├── index.js                  # Express app, CORS, security headers, health, static client
+│   ├── auth.js · crypto.js       # JWT + scrypt · AES-256-GCM token encryption
+│   ├── adapters/                 # meta.js, linkedin.js, x.js: OAuth + publishing, errors.js
+│   ├── ai/                       # factory.js, openai.js, anthropic.js, gemini.js, prompts.js
+│   ├── services/                 # contentService, monitor (RSS/HTML), tokenService, publishWorker
+│   ├── jobs/                     # worker.js (node-cron), inProcessWorker.js
+│   ├── lib/                      # httpClient, safeFetch (SSRF guard), audit, access, platformRules,
+│   │                             # rateLimit, http, simulatedAi
+│   ├── routes/                   # auth, brands, oauth, publish, sourceItems, generatedContents, events
+│   └── db/                       # schema.sql (idempotent), seed.sql, reset.sql, setup.js
+├── client/src/
+│   ├── api/client.js             # fetch wrapper with JWT
+│   ├── hooks/                    # useAuth, usePolling, useTheme, useToast, …
+│   ├── components/               # AuthGuard, BrandShell, ConnectionCard, PublishStatus, Navbar, …
+│   ├── pages/                    # Landing, Docs, Demo, Login, Register, Dashboard,
+│   │                             # Sources, Review, Connections, Results
+│   └── styles/                   # theme, global, components, animations, app.css
+└── .github/workflows/ci.yml      # client build + API smoke tests on Postgres 16
 ```
 
-### Database schema
+---
 
-| Table | Columns |
+## Database schema
+
+| Table | Purpose |
 | --- | --- |
-| `source_items` | `id, title, url, source_name, content, status, category, relevance_score, created_at, updated_at` |
-| `generated_contents` | `id, source_item_id → source_items, platform, body, status, qc_score, qc_passed, created_at, updated_at` |
-| `pipeline_events` | `id, source_item_id → source_items, event_type, payload JSONB, created_at` |
-
-The seed has 10 source items across all statuses (4 NEW, 2 CLASSIFIED, 2 GENERATED, 2 APPROVED), 6 drafts and
-32 events. All sources are fictional and URLs use `example.com`.
+| `users` | Email and scrypt password hash |
+| `brands` | Owned by a user. Name, tone, audience, `ai_provider` |
+| `sources` | RSS/HTML sources per brand, with last-fetch status |
+| `source_items` | Discovered items. `brand_id IS NULL` marks the public demo rows. Unique by (brand, url) |
+| `generated_contents` | Drafts: platform, body, `media_url`, status, QC score and details, AI provider and model |
+| `platform_connections` | One row per account: **encrypted** access and refresh tokens, expiry, scopes, `needs_reconnect` |
+| `publish_jobs` | Scheduled or immediate jobs: attempts, `next_attempt_at`, lock, status |
+| `publish_results` | One row per attempt: success flag, post id and URL, raw response, error |
+| `oauth_states` | Single-use CSRF state and the encrypted PKCE verifier (15-minute TTL) |
+| `audit_log` | Who did what, with token-free payloads |
+| `pipeline_events` | The pipeline event feed (demo + brands) |
 
 ---
 
 ## Troubleshooting
 
-- **Demo shows "Can't reach the demo API":** start PostgreSQL, check `DATABASE_URL` in `.env`, then run
-  `npm run db:setup` and `npm run dev`.
-- **`password authentication failed`:** fix the user and password in `DATABASE_URL`.
-- **Port in use:** change `PORT` in `.env`. If you change it, update `proxy` in `client/package.json` too.
+- **"Sign-in is not configured" (503 on register or login):** set `JWT_SECRET` (at least 32 characters) and
+  `ENCRYPTION_KEY` (64 hex characters).
+- **A connection card lists missing variables:** add those variables to `.env` and restart.
+- **Meta `redirect_uri` error / LinkedIn "redirect_uri does not match" / X "Something went wrong":** the redirect
+  URI must match the app's settings exactly (scheme, host, port, path).
+- **Card shows "Reconnect":** the token expired or was revoked. Click **Reconnect**.
+- **Instagram publish fails with a media error:** the image must be a public HTTPS JPEG that Meta can download.
+- **X returns 402 or 403 on publish:** your X plan has no write access or has run out of credits.
+- **Gemini "model is no longer available":** Google retires models often. Set `GEMINI_MODEL` to a current one from
+  <https://ai.google.dev/gemini-api/docs/models>.
+- **"Can't reach the demo API":** start PostgreSQL, check `DATABASE_URL`, then run `npm run db:setup`.
+- **Port in use:** change `PORT`. If you do, also update `proxy` in `client/package.json` and the redirect URIs.
 
 ---
 

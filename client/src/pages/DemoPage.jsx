@@ -198,11 +198,21 @@ export default function DemoPage() {
             <span className="demo-banner__icon">
               <Icon name="info" size={18} />
             </span>
-            <p>
-              <strong>Demo — simulated AI.</strong> No AI provider is called. Classification, generation and QC are
-              deterministic simulations in the Node API that follow CIE rules: failed QC moves content to{' '}
-              <code>NEEDS_REVIEW</code>, Instagram requires media, and X drafts stay within 280 characters.
-            </p>
+            {health.demo_ai && health.demo_ai.live ? (
+              <p>
+                <strong>Demo — live AI ({health.demo_ai.provider}).</strong> Classification, relevance, drafts and QC on this
+                page are real calls to {health.demo_ai.provider}. Nothing is published from the demo. CIE rules still apply:
+                failed QC moves content to <code>NEEDS_REVIEW</code>, Instagram requires media, and X drafts stay within 280
+                characters. <Link to="/register">Create an account</Link> to connect real social accounts and publish.
+              </p>
+            ) : (
+              <p>
+                <strong>Demo — simulated AI.</strong> No AI provider is called. Classification, generation and QC are
+                deterministic simulations in the Node API that follow CIE rules: failed QC moves content to{' '}
+                <code>NEEDS_REVIEW</code>, Instagram requires media, and X drafts stay within 280 characters.{' '}
+                <Link to="/register">Create an account</Link> for real AI and publishing.
+              </p>
+            )}
           </div>
 
           <dl className="demo-stats">

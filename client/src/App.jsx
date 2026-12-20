@@ -1,5 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
-import { Link, Route, Routes, useLocation } from 'react-router-dom';
+import { Link, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import Navbar from './components/Navbar';
 import Footer from './components/Footer';
 import ScrollProgress from './components/ScrollProgress';
@@ -7,12 +7,20 @@ import BackToTop from './components/BackToTop';
 import CommandPalette from './components/CommandPalette';
 import ToastViewport from './components/Toast';
 import Skeleton from './components/Skeleton';
+import AuthGuard from './components/AuthGuard';
 import { prefersReducedMotion } from './hooks/useScrollReveal';
 
 // Route-level code splitting.
 const LandingPage = lazy(() => import('./pages/LandingPage'));
 const DocsPage = lazy(() => import('./pages/DocsPage'));
 const DemoPage = lazy(() => import('./pages/DemoPage'));
+const LoginPage = lazy(() => import('./pages/LoginPage'));
+const RegisterPage = lazy(() => import('./pages/RegisterPage'));
+const DashboardPage = lazy(() => import('./pages/DashboardPage'));
+const SourcesPage = lazy(() => import('./pages/SourcesPage'));
+const ReviewPage = lazy(() => import('./pages/ReviewPage'));
+const ConnectionsPage = lazy(() => import('./pages/ConnectionsPage'));
+const ResultsPage = lazy(() => import('./pages/ResultsPage'));
 
 function PageFallback() {
   return (
@@ -180,6 +188,14 @@ export default function App() {
               <Route path="/" element={<LandingPage />} />
               <Route path="/docs" element={<DocsPage onOpenSearch={openPalette} />} />
               <Route path="/demo" element={<DemoPage />} />
+              <Route path="/login" element={<LoginPage />} />
+              <Route path="/register" element={<RegisterPage />} />
+              <Route path="/dashboard" element={<AuthGuard><DashboardPage /></AuthGuard>} />
+              <Route path="/brands/:id" element={<Navigate to="review" replace />} />
+              <Route path="/brands/:id/sources" element={<AuthGuard><SourcesPage /></AuthGuard>} />
+              <Route path="/brands/:id/review" element={<AuthGuard><ReviewPage /></AuthGuard>} />
+              <Route path="/brands/:id/connections" element={<AuthGuard><ConnectionsPage /></AuthGuard>} />
+              <Route path="/brands/:id/results" element={<AuthGuard><ResultsPage /></AuthGuard>} />
               <Route path="*" element={<NotFound />} />
             </Routes>
           </Suspense>

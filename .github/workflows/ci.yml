@@ -31,7 +31,7 @@ jobs:
           CI: true
 
   api-smoke:
-    name: API smoke test (PostgreSQL)
+    name: API smoke tests (PostgreSQL)
     runs-on: ubuntu-latest
     services:
       postgres:
@@ -50,6 +50,10 @@ jobs:
     env:
       DATABASE_URL: postgresql://postgres:postgres@localhost:5432/cie_demo
       PORT: 4000
+      AI_PROVIDER: simulated
+      # Throwaway CI-only values (not real secrets)
+      JWT_SECRET: ci-only-jwt-secret-not-used-anywhere-else-0123456789
+      ENCRYPTION_KEY: 000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f
     steps:
       - uses: actions/checkout@v4
 
@@ -60,8 +64,13 @@ jobs:
       - name: Install server dependencies
         run: npm install --prefix server --no-audit --no-fund
 
-      - name: Create schema + seed
-        run: npm run setup --prefix server
+      - name: Syntax-check server files
+        run: find server -name '*.js' -not -path '*/node_modules/*' -print0 | xargs -0 -n1 node --check
+
+      - name: Create schema + seed (run twice to prove the migration is idempotent)
+        run: |
+          npm run setup --prefix server
+          npm run setup --prefix server
 
       - name: Start API and exercise the endpoints
         run: |
@@ -72,4 +81,29 @@ jobs:
           curl -fs -X POST -H "Content-Type: application/json" -d '{"platform":"x"}' http://localhost:4000/api/source-items/1/generate > /dev/null
           curl -fs -X POST http://localhost:4000/api/generated-contents/3/approve > /dev/null
           curl -fs "http://localhost:4000/api/pipeline-events?limit=5" > /dev/null
-          echo "API smoke test passed"
+          echo "Demo smoke test passed"
+
+      - name: Auth, brand and publishing guard smoke test
+        run: |
+          # The API from the previous step normally still runs; start it only if it does not.
+          curl -fs http://localhost:4000/api/health > /dev/null || (node server/index.js &)
+          for i in $(seq 1 20); do curl -fs http://localhost:4000/api/health > /dev/null && break; sleep 1; done
+          TOKEN=$(curl -fs -X POST -H "Content-Type: application/json" \
+            -d '{"email":"ci@example.com","password":"ci-password-123"}' \
+            http://localhost:4000/api/auth/register | node -pe 'JSON.parse(require("fs").readFileSync(0)).token')
+          test -n "$TOKEN"
+          AUTH="Authorization: Bearer $TOKEN"
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://localhost:4000/api/brands)" = "401"
+          curl -fs -H "$AUTH" http://localhost:4000/api/auth/me > /dev/null
+          BRAND=$(curl -fs -X POST -H "$AUTH" -H "Content-Type: application/json" \
+            -d '{"name":"CI Brand","ai_provider":"simulated"}' \
+            http://localhost:4000/api/brands | node -pe 'JSON.parse(require("fs").readFileSync(0)).data.id')
+          curl -fs -H "$AUTH" http://localhost:4000/api/brands > /dev/null
+          curl -fs -H "$AUTH" "http://localhost:4000/api/brands/$BRAND/connections" > /dev/null
+          curl -fs -H "$AUTH" http://localhost:4000/api/oauth/status > /dev/null
+          # SSRF guard: private addresses are rejected
+          test "$(curl -s -o /dev/null -w '%{http_code}' -X POST -H "$AUTH" -H "Content-Type: application/json" \
+            -d '{"type":"rss","url":"http://127.0.0.1/feed"}' "http://localhost:4000/api/brands/$BRAND/sources")" = "400"
+          # OAuth is not configured in CI: connect must explain, not crash
+          test "$(curl -s -o /dev/null -w '%{http_code}' -H "$AUTH" "http://localhost:4000/api/oauth/x/connect?brandId=$BRAND")" = "503"
+          echo "App smoke test passed"
