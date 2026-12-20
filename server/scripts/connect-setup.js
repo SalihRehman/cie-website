@@ -201,7 +201,15 @@ Business/Creator account linked to that Page.\n`);
     console.log('');
     report('Meta', result);
     if (result.ok === false) continue;
-    setEnvValues({ META_APP_ID: id, META_APP_SECRET: secret, META_REDIRECT_URI: redirect });
+    console.log(`
+  Optional: if Meta shows "Invalid Scopes" when you click Connect, create a
+  configuration (Facebook Login for Business → Configurations → Create) and
+  paste its Configuration ID here. Otherwise just press Enter.`);
+    const configId = await ask('  Configuration ID (optional): ');
+    const values = { META_APP_ID: id, META_APP_SECRET: secret, META_REDIRECT_URI: redirect };
+    if (/^\d{5,25}$/.test(configId)) values.META_CONFIG_ID = configId;
+    else if (configId) console.log(C.yellow('  That does not look like a Configuration ID (digits only); skipped.'));
+    setEnvValues(values);
     console.log(C.green('  Saved to .env'));
     return true;
   }
