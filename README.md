@@ -149,6 +149,10 @@ If you would rather run a single process, set `RUN_WORKER_IN_API=true` to run th
 
 Every value goes in the root `.env`; restart the API and worker after changing it.
 
+**Easiest way:** run `npm run setup:connect`. It opens the Meta and LinkedIn developer pages, shows the redirect
+URL to paste, asks for the keys in your terminal (secrets are hidden), checks them with the platform and saves
+them to `.env`.
+
 **Never paste these values into chats, issues or commits.**
 
 ### Core (required for the app)
@@ -346,6 +350,7 @@ Base URL `http://localhost:4000`; the dev client proxies `/api`. 🔒 = needs `A
 | --- | --- | --- |
 | root | `npm run install:all` | Install root, `server/` and `client/` dependencies |
 | root | `npm run db:setup` | Create the DB if needed, migrate the schema (idempotent) and reseed the demo rows. Keeps app data |
+| root | `npm run setup:connect` | Guided Meta + LinkedIn key setup: checks the keys and writes them to `.env` |
 | root | `npm run db:reset` | **Drop all tables**, then set up again from scratch |
 | root | `npm run dev` | API (watch mode), worker and CRA dev server together |
 | root | `npm run server` / `worker` / `client` | Start one part only |

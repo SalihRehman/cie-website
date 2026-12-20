@@ -13,7 +13,8 @@
     "worker": "npm run worker --prefix server",
     "client": "npm start --prefix client",
     "build": "npm run build --prefix client",
-    "start": "npm start --prefix server"
+    "start": "npm start --prefix server",
+    "setup:connect": "npm run setup:connect --prefix server"
   },
   "devDependencies": {
     "concurrently": "^9.1.0"

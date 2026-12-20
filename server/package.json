@@ -11,7 +11,8 @@
     "worker": "node jobs/worker.js",
     "worker:dev": "node --watch jobs/worker.js",
     "setup": "node db/setup.js",
-    "reset": "node db/setup.js --reset"
+    "reset": "node db/setup.js --reset",
+    "setup:connect": "node scripts/connect-setup.js"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.23.0",
