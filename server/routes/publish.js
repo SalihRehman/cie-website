@@ -17,7 +17,7 @@ const { HttpError, parseId, asyncHandler, logEvent } = require('../lib/http');
 const { requireAuth } = require('../auth');
 const { loadOwnedContent, loadOwnedBrand } = require('../lib/access');
 const { audit } = require('../lib/audit');
-const { validateForPlatform } = require('../lib/platformRules');
+const { validateForPlatform, effectiveMediaUrl } = require('../lib/platformRules');
 const worker = require('../services/publishWorker');
 
 const router = express.Router();
@@ -42,7 +42,7 @@ async function prepareJob(req, { scheduledAt }) {
     if (!PUBLISHABLE.includes(content.status)) {
       throw new HttpError(409, `Content ${id} is ${content.status}; approve it before publishing.`);
     }
-    const validation = validateForPlatform(content.platform, { body: content.body, mediaUrl: content.media_url });
+    const validation = validateForPlatform(content.platform, { body: content.body, mediaUrl: effectiveMediaUrl(content) });
     if (!validation.ok) {
       await audit(client, {
         userId: req.user.id,

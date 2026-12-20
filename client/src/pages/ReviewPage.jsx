@@ -9,6 +9,7 @@ import Modal from '../components/Modal';
 import Skeleton from '../components/Skeleton';
 import StatusBadge from '../components/StatusBadge';
 import PublishStatus from '../components/PublishStatus';
+import PosterPanel, { POSTER_TEMPLATES } from '../components/PosterPanel';
 import { platformLabel, score } from '../utils/format';
 
 const LIMITS = { linkedin: 3000, x: 280, facebook: 5000, instagram: 2200 };
@@ -42,7 +43,7 @@ function toLocalInput(date) {
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
 }
 
-function DraftCard({ draft, connections, onChanged }) {
+function DraftCard({ draft, connections, templates, onChanged }) {
   const toast = useToast();
   const [editing, setEditing] = useState(false);
   const [body, setBody] = useState(draft.body);
@@ -63,7 +64,7 @@ function DraftCard({ draft, connections, onChanged }) {
   const limit = LIMITS[draft.platform];
   const length = platformLength(draft.platform, editing ? body : draft.body);
   const failedChecks = ((draft.qc_details && draft.qc_details.checks) || []).filter((c) => !c.passed);
-  const needsMedia = draft.platform === 'instagram' && !draft.media_url;
+  const needsMedia = draft.platform === 'instagram' && !draft.media_url && !/^https:\/\//i.test(draft.poster_url || '');
   const canPublish = ['APPROVED', 'FAILED'].includes(draft.status);
   const canReview = ['DRAFT', 'NEEDS_REVIEW'].includes(draft.status);
   const canEdit = ['DRAFT', 'NEEDS_REVIEW', 'APPROVED', 'FAILED'].includes(draft.status);
@@ -176,6 +177,8 @@ function DraftCard({ draft, connections, onChanged }) {
       ) : (
         <p className="draft-card__body">{draft.body}</p>
       )}
+      <PosterPanel draft={draft} templates={templates} onChanged={onChanged} />
+
       {!editing && draft.media_url && (
         <a className="draft-card__media" href={draft.media_url} target="_blank" rel="noopener noreferrer">
           <Icon name="link" size={14} /> {draft.media_url}
@@ -192,7 +195,8 @@ function DraftCard({ draft, connections, onChanged }) {
 
       {needsMedia && (
         <p className="publish-status__error">
-          <Icon name="alert" size={14} /> Instagram requires media. Edit the draft and add a public image URL.
+          <Icon name="alert" size={14} /> Instagram downloads the image itself, so it needs a public https URL. Add an image URL in Edit,
+          or run CIE on a public https address (APP_BASE_URL) so the poster can be used.
         </p>
       )}
       {draft.review_reason && draft.status !== 'PUBLISHED' && <p className="draft-card__reason">{draft.review_reason}</p>}
@@ -316,6 +320,15 @@ function ReviewView({ brand, reloadBrand }) {
   const [drafts, setDrafts] = useState(null);
   const [connections, setConnections] = useState([]);
   const [filter, setFilter] = useState('REVIEW');
+  const [templates, setTemplates] = useState(POSTER_TEMPLATES);
+
+  useEffect(() => {
+    get('/api/posters?limit=1')
+      .then((res) => {
+        if (Array.isArray(res.templates) && res.templates.length) setTemplates(res.templates);
+      })
+      .catch(() => {});
+  }, []);
 
   const load = useCallback(async () => {
     try {
@@ -376,7 +389,7 @@ function ReviewView({ brand, reloadBrand }) {
       )}
       <div className="draft-grid">
         {visible.map((d) => (
-          <DraftCard key={d.id} draft={d} connections={connections} onChanged={onChanged} />
+          <DraftCard key={d.id} draft={d} connections={connections} templates={templates} onChanged={onChanged} />
         ))}
       </div>
     </>

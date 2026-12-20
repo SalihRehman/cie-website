@@ -101,4 +101,27 @@ function qualityCheck(item, brand, platform, body) {
   };
 }
 
-module.exports = { classification, relevance, generation, qualityCheck, QC_CHECKS, CATEGORY_NAMES };
+const wordCount = (text) => String(text || '').trim().split(/\s+/).filter(Boolean).length;
+
+/** Poster hook: a 4-8 word scroll-stopping headline for the image. */
+function posterHook(item, brand, body) {
+  return {
+    system: SYSTEM_BASE,
+    user:
+      `${brandBlock(brand)}\n\n${sourceBlock(item)}\n\n<post>\n${String(body || '').slice(0, 2000)}\n</post>\n\n` +
+      'Write the headline for a viral social media poster image that goes with this post. ' +
+      'Rules: 4 to 8 words; punchy and curiosity-driven; only claims supported by the source; ' +
+      'no hashtags, emojis, URLs, @mentions or surrounding quotes; no clickbait lies. ' +
+      'Reply as {"headline": "<4-8 words>"}',
+    validate: (d) => {
+      if (typeof d.headline !== 'string') return 'headline must be a string';
+      const n = wordCount(d.headline);
+      if (n < 4 || n > 8) return `headline must be 4-8 words (got ${n})`;
+      if (/https?:|#\w|@\w/.test(d.headline)) return 'headline must not contain URLs, hashtags or mentions';
+      return null;
+    },
+    maxTokens: 120,
+  };
+}
+
+module.exports = { classification, relevance, generation, qualityCheck, posterHook, QC_CHECKS, CATEGORY_NAMES };

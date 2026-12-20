@@ -246,6 +246,7 @@ router.get(
       `SELECT g.id, g.source_item_id, g.platform, g.body, g.status, g.media_url,
               g.qc_score::float AS qc_score, g.qc_passed, g.qc_details, g.ai_provider, g.ai_model,
               g.review_reason, g.created_at, g.updated_at,
+              g.poster_url, g.poster_template, g.poster_metadata,
               s.title AS source_title, s.url AS source_url, s.category,
               s.relevance_score::float AS relevance_score,
               j.id AS job_id, j.status AS job_status, j.scheduled_at, j.next_attempt_at, j.attempts,

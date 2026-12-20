@@ -21,6 +21,8 @@ const authRouter = require('./routes/auth');
 const brandsRouter = require('./routes/brands');
 const oauthRouter = require('./routes/oauth');
 const publishRouter = require('./routes/publish');
+const postersRouter = require('./routes/posters');
+const { ensurePosterDir, PUBLIC_PREFIX } = require('./lib/posterGenerator');
 const { describeProviders } = require('./ai/factory');
 const { describeAdapters } = require('./adapters');
 const { isEncryptionConfigured } = require('./crypto');
@@ -53,6 +55,25 @@ app.use(
   })
 );
 app.use(express.json({ limit: '100kb' }));
+
+// --- Generated posters (PNG files, random UUID names) ------------------------
+// ?download=1 makes the browser save the file instead of opening it.
+app.use(
+  PUBLIC_PREFIX,
+  express.static(ensurePosterDir(), {
+    index: false,
+    dotfiles: 'deny',
+    maxAge: '30d',
+    immutable: true,
+    setHeaders(res, filePath) {
+      res.set('Cross-Origin-Resource-Policy', 'cross-origin');
+      if (res.req && res.req.query && res.req.query.download) {
+        res.set('Content-Disposition', `attachment; filename="cie-poster-${path.basename(filePath)}"`);
+      }
+    },
+  })
+);
+app.use(PUBLIC_PREFIX, (req, res) => res.status(404).json({ error: 'Poster not found.' }));
 
 // --- Health -----------------------------------------------------------------
 app.get('/api/health', async (req, res) => {
@@ -99,6 +120,7 @@ app.use('/api/pipeline-events', eventsRouter);
 app.use('/api/auth', authRouter);
 app.use('/api', oauthRouter);
 app.use('/api', publishRouter);
+app.use('/api', postersRouter);
 app.use('/api', brandsRouter);
 
 app.use('/api', (req, res) => {

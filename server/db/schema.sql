@@ -88,6 +88,10 @@ ALTER TABLE generated_contents ADD COLUMN IF NOT EXISTS qc_details JSONB;
 ALTER TABLE generated_contents ADD COLUMN IF NOT EXISTS ai_provider VARCHAR(40);
 ALTER TABLE generated_contents ADD COLUMN IF NOT EXISTS ai_model VARCHAR(80);
 ALTER TABLE generated_contents ADD COLUMN IF NOT EXISTS review_reason TEXT;
+-- Auto-generated poster / thumbnail (PNG served from /uploads/posters)
+ALTER TABLE generated_contents ADD COLUMN IF NOT EXISTS poster_url TEXT;
+ALTER TABLE generated_contents ADD COLUMN IF NOT EXISTS poster_template VARCHAR(40);
+ALTER TABLE generated_contents ADD COLUMN IF NOT EXISTS poster_metadata JSONB;
 ALTER TABLE generated_contents DROP CONSTRAINT IF EXISTS generated_contents_status_check;
 ALTER TABLE generated_contents ADD CONSTRAINT generated_contents_status_check
   CHECK (status IN ('DRAFT', 'NEEDS_REVIEW', 'APPROVED', 'REJECTED', 'SCHEDULED', 'PUBLISHING', 'PUBLISHED', 'FAILED'));

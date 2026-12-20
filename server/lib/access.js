@@ -41,6 +41,7 @@ async function loadAccessibleContent(db, id, user, { lock = false } = {}) {
   const { rows } = await db.query(
     `SELECT g.id, g.source_item_id, g.platform, g.body, g.status, g.media_url,
             g.qc_score::float AS qc_score, g.qc_passed, g.qc_details,
+            g.poster_url, g.poster_template, g.poster_metadata,
             s.brand_id, b.user_id
      FROM generated_contents g
      JOIN source_items s ON s.id = g.source_item_id

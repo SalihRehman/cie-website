@@ -12,6 +12,7 @@
 CIE watches RSS and HTML sources, classifies and scores each item, drafts on-brand posts with **OpenAI, Anthropic
 or Gemini**, quality-checks them, sends them through human review and **publishes them to Facebook Pages,
 Instagram Business, LinkedIn and X** through each platform's official API. Each publish returns the real post URL.
+Every draft also gets an auto-generated, platform-sized **poster image** (5 templates, AI-written hook).
 
 This repository has two parts:
 
@@ -31,6 +32,7 @@ It uses no TypeScript, Tailwind, ORM, or UI or animation libraries.
 - [Quick start](#quick-start)
 - [Credential setup guide](#credential-setup-guide)
 - [Connect accounts and make your first real post](#connect-accounts-and-make-your-first-real-post)
+- [Posters and thumbnails](#posters-and-thumbnails)
 - [Publishing and the worker](#publishing-and-the-worker)
 - [Security and token safety](#security-and-token-safety)
 - [API endpoints](#api-endpoints)
@@ -65,7 +67,7 @@ It uses no TypeScript, Tailwind, ORM, or UI or animation libraries.
 | --- | --- |
 | **Landing** (`/`) | Hero, the animated 8-step pipeline, feature grid, architecture tabs, platform cards |
 | **Docs** (`/docs`) | Architecture, workflows, status flow, data model, API, AI system, jobs, publishing, business rules. **Ctrl/Cmd + K** opens search |
-| **Demo** (`/demo`) | Seeded source items you can **Classify → Generate → Approve**, with a live event feed. Uses simulated AI unless `DEMO_USE_REAL_AI=true` |
+| **Demo** (`/demo`) | Seeded source items you can **Classify → Generate → Approve**, with a live event feed and a poster thumbnail after Generate. Uses simulated AI unless `DEMO_USE_REAL_AI=true` |
 
 ### App (sign-in required)
 
@@ -74,7 +76,7 @@ It uses no TypeScript, Tailwind, ORM, or UI or animation libraries.
 | `/register`, `/login` | Create an account (email and password; scrypt hashing; JWT session) |
 | `/dashboard` | Create and manage brands: name, tone of voice, audience and AI provider |
 | `/brands/:id/sources` | Add RSS/Atom feeds or web pages, fetch them, then **Classify** items and **Generate** drafts for chosen platforms |
-| `/brands/:id/review` | Edit drafts, see QC results, **Approve / Reject**, **Publish now** or **Schedule**. Refreshes every 5 s |
+| `/brands/:id/review` | Edit drafts, see QC results, preview the **poster** (template picker, **Regenerate Poster**, **Download Poster**), **Approve / Reject**, **Publish now** or **Schedule**. Refreshes every 5 s |
 | `/brands/:id/connections` | **Connect** Meta, LinkedIn and X with OAuth. Shows the status of each connection; you can disconnect from here |
 | `/brands/:id/results` | Published, failed and scheduled posts with **real post links**, every attempt and the raw platform response. Refreshes every 5 s |
 
@@ -256,6 +258,46 @@ wide characters count as 2.
 
 ---
 
+## Posters and thumbnails
+
+Every generated draft gets a PNG poster sized for its platform, made by `server/lib/posterGenerator.js`. The
+poster is an SVG template rendered to PNG with **sharp**; if sharp cannot load, CIE falls back to **node-canvas**
+(`npm install canvas --prefix server`).
+
+| Platform | Size |
+| --- | --- |
+| YouTube | 1280 × 720 |
+| Instagram | 1080 × 1080 |
+| LinkedIn | 1200 × 627 |
+| X | 1200 × 675 |
+| Facebook | 1200 × 630 |
+
+| Template | Look |
+| --- | --- |
+| `bold` (Bold Headline) | Dark background, huge uppercase headline, one highlighted word |
+| `gradient` (Gradient Split) | Diagonal two-tone gradient split with a bright headline |
+| `glass` (Glass Card) | Frosted card over soft colour blobs |
+| `stripe` (Stripe) | Breaking-news style with hazard stripes and a label bar |
+| `minimal` (Minimal) | Light, editorial, lots of whitespace |
+
+- **Headline:** the brand's AI provider writes a 4–8 word hook, once per generate request. Without AI, CIE uses
+  the post's first sentence, trimmed to 8 words. You can also set a custom headline through the API.
+- **Text never gets cut off:** the headline wraps inside safe margins and the font shrinks until it fits. Very long
+  text ends with "…".
+- **Template:** picked from the headline unless you choose one. Each poster also shows the brand monogram and the
+  item's category.
+- **Storage:** files are saved as `POSTER_DIR/{uuid}.png` (default `server/uploads/posters`, created
+  automatically and git-ignored). They are served at `{APP_BASE_URL}/uploads/posters/{uuid}.png`; add
+  `?download=1` to download the file. When a poster is regenerated, the old file is deleted.
+- **Publishing:**
+  - **Facebook:** the poster is uploaded as a photo post with the text as its caption (when no custom image URL
+    is set).
+  - **Instagram:** Instagram downloads the image itself, so the poster is only used when `APP_BASE_URL` is a
+    public `https://` address. Otherwise, add an image URL.
+  - **LinkedIn and X:** text only for now; download the poster to attach it by hand.
+
+---
+
 ## Publishing and the worker
 
 - **Worker:** `npm run worker` (`node jobs/worker.js`) runs with `node-cron` every 30 seconds (`WORKER_CRON`). It
@@ -326,7 +368,10 @@ Base URL `http://localhost:4000`; the dev client proxies `/api`. 🔒 = needs `A
 | `GET` | `/api/brands/:brandId/source-items` 🔒 | The brand's items |
 | `GET` | `/api/brands/:brandId/generated-contents` 🔒 | Drafts with their latest job and post URL |
 | `POST` | `/api/source-items/:id/classify` | Classify + relevance. Brand items 🔒, demo items public |
-| `POST` | `/api/source-items/:id/generate` | `{ platforms: [...], media_url? }` (or the demo's `{ platform }`) |
+| `POST` | `/api/source-items/:id/generate` | `{ platforms: [...], media_url?, poster_template?, poster? }` (or the demo's `{ platform }`). Creates a poster per draft unless `poster: false` |
+| `POST` | `/api/generated-contents/:id/poster` | `{ template?, regenerate?, headline? }`. Creates or changes the poster: a template change keeps the headline; `regenerate: true` writes a new hook. 201 when a new image is made, 200 if nothing changed (brand content 🔒) |
+| `GET` | `/api/posters` 🔒 | Your posters (`?brandId`, `?limit`) plus the template list and platform sizes |
+| `GET` | `/uploads/posters/:file` | The PNG file (`?download=1` to download it) |
 | `PATCH` | `/api/generated-contents/:id` 🔒 | Edit `body` / `media_url`; re-runs checks, back to review |
 | `POST` | `/api/generated-contents/:id/approve` | Approve (brand content 🔒) |
 | `POST` | `/api/generated-contents/:id/reject` 🔒 | Reject |
@@ -369,16 +414,17 @@ cie-website/
 │   ├── auth.js · crypto.js       # JWT + scrypt · AES-256-GCM token encryption
 │   ├── adapters/                 # meta.js, linkedin.js, x.js: OAuth + publishing, errors.js
 │   ├── ai/                       # factory.js, openai.js, anthropic.js, gemini.js, prompts.js
-│   ├── services/                 # contentService, monitor (RSS/HTML), tokenService, publishWorker
+│   ├── services/                 # contentService, monitor (RSS/HTML), tokenService, publishWorker, posterService
 │   ├── jobs/                     # worker.js (node-cron), inProcessWorker.js
-│   ├── lib/                      # httpClient, safeFetch (SSRF guard), audit, access, platformRules,
+│   ├── uploads/posters/          # generated PNGs (runtime, git-ignored)
+│   ├── lib/                      # posterGenerator (sharp + SVG templates), httpClient, safeFetch, audit, access, platformRules,
 │   │                             # rateLimit, http, simulatedAi
-│   ├── routes/                   # auth, brands, oauth, publish, sourceItems, generatedContents, events
+│   ├── routes/                   # auth, brands, oauth, publish, posters, sourceItems, generatedContents, events
 │   └── db/                       # schema.sql (idempotent), seed.sql, reset.sql, setup.js
 ├── client/src/
 │   ├── api/client.js             # fetch wrapper with JWT
 │   ├── hooks/                    # useAuth, usePolling, useTheme, useToast, …
-│   ├── components/               # AuthGuard, BrandShell, ConnectionCard, PublishStatus, Navbar, …
+│   ├── components/               # AuthGuard, BrandShell, ConnectionCard, PosterPanel, PublishStatus, Navbar, …
 │   ├── pages/                    # Landing, Docs, Demo, Login, Register, Dashboard,
 │   │                             # Sources, Review, Connections, Results
 │   └── styles/                   # theme, global, components, animations, app.css
@@ -395,7 +441,7 @@ cie-website/
 | `brands` | Owned by a user. Name, tone, audience, `ai_provider` |
 | `sources` | RSS/HTML sources per brand, with last-fetch status |
 | `source_items` | Discovered items. `brand_id IS NULL` marks the public demo rows. Unique by (brand, url) |
-| `generated_contents` | Drafts: platform, body, `media_url`, status, QC score and details, AI provider and model |
+| `generated_contents` | Drafts: platform, body, `media_url`, status, QC score and details, AI provider and model, `poster_url`, `poster_template`, `poster_metadata` (file, size, headline and its source) |
 | `platform_connections` | One row per account: **encrypted** access and refresh tokens, expiry, scopes, `needs_reconnect` |
 | `publish_jobs` | Scheduled or immediate jobs: attempts, `next_attempt_at`, lock, status |
 | `publish_results` | One row per attempt: success flag, post id and URL, raw response, error |
@@ -418,6 +464,10 @@ cie-website/
 - **Gemini "model is no longer available":** Google retires models often. Set `GEMINI_MODEL` to a current one from
   <https://ai.google.dev/gemini-api/docs/models>.
 - **"Can't reach the demo API":** start PostgreSQL, check `DATABASE_URL`, then run `npm run db:setup`.
+- **Posters fail with "No image renderer available":** run `npm install --prefix server` so sharp is installed.
+  On unusual platforms, `npm install canvas --prefix server` adds the fallback renderer.
+- **Poster text shows boxes instead of letters:** the server has no fonts installed. On Linux, install
+  `fonts-dejavu-core` or `fonts-liberation`.
 - **Port in use:** change `PORT`. If you do, also update `proxy` in `client/package.json` and the redirect URIs.
 
 ---

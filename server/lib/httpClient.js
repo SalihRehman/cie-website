@@ -68,6 +68,7 @@ function defaultMessage(status, body) {
  * @param {object} [opts.headers]
  * @param {object} [opts.json]        JSON body
  * @param {object} [opts.form]        application/x-www-form-urlencoded body
+ * @param {FormData} [opts.multipart] multipart/form-data body (fetch sets the boundary)
  * @param {number} [opts.timeoutMs]   default 20000
  * @param {number} [opts.retries]     default 0
  * @param {string} [opts.label]       service name for error messages, e.g. "LinkedIn"
@@ -80,6 +81,7 @@ async function requestJson(url, opts = {}) {
     headers = {},
     json,
     form,
+    multipart,
     timeoutMs = 20000,
     retries = 0,
     label = 'Remote API',
@@ -96,6 +98,8 @@ async function requestJson(url, opts = {}) {
     body = new URLSearchParams(
       Object.entries(form).filter(([, v]) => v !== undefined && v !== null)
     ).toString();
+  } else if (multipart !== undefined) {
+    body = multipart;
   }
 
   for (let attempt = 0; ; attempt += 1) {

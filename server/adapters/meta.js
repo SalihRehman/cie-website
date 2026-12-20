@@ -22,6 +22,7 @@
  * years after release; set a current one from developers.facebook.com/docs/graph-api/changelog.
  */
 const { requestJson, ExternalApiError, sleep } = require('../lib/httpClient');
+const fs = require('fs');
 const { PublishError, toPublishError } = require('./errors');
 
 const SCOPES = [
@@ -54,15 +55,16 @@ const graphCode = (err) => err && err.body && err.body.error && err.body.error.c
 const isAuthError = (err) => [190, 102].includes(graphCode(err));
 const isRateLimit = (err) => [4, 17, 32, 613, 80001, 80002].includes(graphCode(err)) || err.status === 429;
 
-function call(path, { method = 'GET', token, form, retries = 2 } = {}) {
+function call(path, { method = 'GET', token, form, multipart, retries = 2, timeoutMs = 25000 } = {}) {
   return requestJson(graph(path), {
     method,
     label: 'Meta',
     // The token goes in the Authorization header, not the URL.
     headers: token ? { Authorization: `Bearer ${token}` } : {},
     form,
+    multipart,
     retries,
-    timeoutMs: 25000,
+    timeoutMs,
     errorMessage: metaMessage,
   });
 }
@@ -189,10 +191,32 @@ async function exchangeCode({ code }) {
 async function publishFacebook({ connection, accessToken, content }) {
   const pageId = connection.account_id;
   try {
+    // With a generated poster (and no custom media URL): upload it as a photo post.
+    if (content.poster_file && !content.media_url) {
+      const bytes = await fs.promises.readFile(content.poster_file);
+      const formData = new FormData();
+      formData.append('message', content.body);
+      formData.append('source', new Blob([bytes], { type: 'image/png' }), 'poster.png');
+      const { data } = await call(`/${pageId}/photos`, {
+        method: 'POST',
+        token: accessToken,
+        multipart: formData,
+        retries: 0,
+        timeoutMs: 60000,
+      });
+      const postId = data.post_id || data.id;
+      const [pid, pidPost] = String(postId).split('_');
+      return {
+        platform_post_id: postId,
+        post_url: pidPost ? `https://www.facebook.com/${pid}/posts/${pidPost}` : `https://www.facebook.com/${data.id}`,
+        raw: { ...data, attached_poster: true },
+      };
+    }
+
     const { data } = await call(`/${pageId}/feed`, {
       method: 'POST',
       token: accessToken,
-      form: { message: content.body },
+      form: { message: content.body, link: content.media_url || undefined },
       retries: 0,
     });
     const [pid, postId] = String(data.id).split('_');
@@ -208,6 +232,10 @@ async function publishFacebook({ connection, accessToken, content }) {
 
 async function publishInstagram({ connection, accessToken, content }) {
   const igId = connection.account_id;
+  if (!content.media_url && content.poster_public_url && /^https:\/\//i.test(content.poster_public_url)) {
+    // Instagram fetches the image itself, so the poster must be publicly reachable over HTTPS.
+    content = { ...content, media_url: content.poster_public_url };
+  }
   if (!content.media_url) {
     throw new PublishError('Instagram requires media: add a public https image URL before publishing.', { code: 'validation' });
   }

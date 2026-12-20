@@ -6,6 +6,7 @@ import StatusBadge from '../components/StatusBadge';
 import { SkeletonCard } from '../components/Skeleton';
 import CodeBlock from '../components/CodeBlock';
 import { Icon } from '../components/Icon';
+import { PosterThumb, posterSrc } from '../components/PosterPanel';
 import useToast from '../hooks/useToast';
 import { apiRequest } from '../utils/api';
 import { PLATFORM_LABELS, platformLabel, score, timeAgo } from '../utils/format';
@@ -146,8 +147,9 @@ export default function DemoPage() {
         method: 'POST',
         body: { platform },
       });
+      const posterNote = res.data && res.data.poster_url ? ' Poster created.' : '';
       if (res.qc.passed) {
-        toast.success('Draft generated', `${platformLabel(platform)} draft passed QC (${score(res.qc.score)}).`);
+        toast.success('Draft generated', `${platformLabel(platform)} draft passed QC (${score(res.qc.score)}).${posterNote}`);
       } else {
         const failed = res.qc.checks.filter((c) => !c.passed).map((c) => c.label).join(', ');
         toast.warning('QC flagged the draft', `Moved to NEEDS_REVIEW: ${failed}.`);
@@ -327,6 +329,18 @@ export default function DemoPage() {
                       </div>
                     )}
 
+                    {(() => {
+                      const latest = [...item.generated_contents].reverse().find((g) => posterSrc(g));
+                      return latest ? (
+                        <PosterThumb
+                          content={latest}
+                          className="item-card__poster"
+                          title={`${platformLabel(latest.platform)} poster`}
+                          onClick={() => setSelectedId(item.id)}
+                        />
+                      ) : null;
+                    })()}
+
                     {item.generated_contents.length > 0 && (
                       <ul className="item-card__drafts" aria-label="Generated drafts">
                         {item.generated_contents.map((g) => (
@@ -471,6 +485,14 @@ export default function DemoPage() {
                     </span>
                   </header>
                   <p className="draft__body">{g.body}</p>
+                  {posterSrc(g) && (
+                    <div className="draft__poster">
+                      <PosterThumb content={g} title={`${platformLabel(g.platform)} poster`} />
+                      <a className="btn btn--ghost btn--sm" href={posterSrc(g, { download: true })} download={`cie-poster-${g.id}.png`}>
+                        <Icon name="download" size={14} /> Download poster
+                      </a>
+                    </div>
+                  )}
                   <footer className="draft__foot">
                     <span className={g.platform === 'x' && g.body.length > X_LIMIT ? 'is-over' : ''}>
                       {g.body.length}

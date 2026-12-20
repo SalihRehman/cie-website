@@ -21,7 +21,8 @@
 const { query, withTransaction } = require('../db');
 const { logEvent, HttpError } = require('../lib/http');
 const { audit } = require('../lib/audit');
-const { validateForPlatform } = require('../lib/platformRules');
+const { validateForPlatform, effectiveMediaUrl } = require('../lib/platformRules');
+const { resolvePosterFile } = require('../lib/posterGenerator');
 const { adapterForPlatform } = require('../adapters');
 const { PublishError, toPublishError } = require('../adapters/errors');
 const tokenService = require('./tokenService');
@@ -139,6 +140,7 @@ async function loadJobContext(jobId) {
   const { rows } = await query(
     `SELECT j.id AS job_id, j.attempts, j.max_attempts, j.created_by, j.platform_connection_id,
             g.id AS content_id, g.platform, g.body, g.media_url, g.status AS content_status,
+            g.poster_url, g.poster_metadata,
             s.id AS source_item_id, s.brand_id
      FROM publish_jobs j
      JOIN generated_contents g ON g.id = j.generated_content_id
@@ -278,7 +280,7 @@ async function processJob(job) {
     if (!ctx.platform_connection_id) {
       throw new PublishError('The connected account for this job was removed. Reconnect and publish again.', { code: 'reconnect' });
     }
-    const validation = validateForPlatform(ctx.platform, { body: ctx.body, mediaUrl: ctx.media_url });
+    const validation = validateForPlatform(ctx.platform, { body: ctx.body, mediaUrl: effectiveMediaUrl(ctx) });
     if (!validation.ok) throw new PublishError(validation.errors.join(' '), { code: 'validation' });
 
     const adapter = adapterForPlatform(ctx.platform);
@@ -286,7 +288,13 @@ async function processJob(job) {
     const outcome = await adapter.publish({
       connection,
       accessToken,
-      content: { body: ctx.body.trim(), media_url: ctx.media_url },
+      content: {
+        body: ctx.body.trim(),
+        media_url: ctx.media_url,
+        // Generated poster: Facebook uploads the file; Instagram needs a public https URL.
+        poster_file: resolvePosterFile(ctx.poster_metadata && ctx.poster_metadata.file),
+        poster_public_url: ctx.poster_url || null,
+      },
     });
 
     try {

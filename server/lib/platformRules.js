@@ -67,4 +67,15 @@ function validateForPlatform(platform, { body, mediaUrl }) {
   return { ok: errors.length === 0, errors, length, maxChars: rules.maxChars };
 }
 
-module.exports = { validateForPlatform, platformLength, xWeightedLength, isHttpsUrl };
+/**
+ * The image a platform can fetch: the custom media_url, or the generated
+ * poster when it is publicly reachable over HTTPS (Instagram downloads it).
+ */
+function effectiveMediaUrl(content) {
+  if (!content) return null;
+  if (content.media_url) return content.media_url;
+  return isHttpsUrl(content.poster_url) ? content.poster_url : null;
+}
+
+module.exports = {
+  effectiveMediaUrl, validateForPlatform, platformLength, xWeightedLength, isHttpsUrl };

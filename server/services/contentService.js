@@ -207,4 +207,55 @@ async function qualityCheck(item, brand, platform, body, { relevanceScore, media
   }
 }
 
-module.exports = { classifyItem, generateDraft, qualityCheck, deterministicChecks };
+// ---- Poster headline ----------------------------------------------------------
+const HEADLINE_MAX_WORDS = 8;
+
+function cleanForHeadline(text) {
+  return String(text || '')
+    .replace(/https?:\/\/\S+/gi, ' ')
+    .replace(/(^|\s)[#@][\p{L}\p{N}_]+/gu, ' ')
+    .replace(/\p{Extended_Pictographic}|\uFE0F/gu, ' ')
+    .replace(/\b(read more|link in bio)\b:?/gi, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function trimWords(text, max = HEADLINE_MAX_WORDS) {
+  const words = cleanForHeadline(text).split(' ').filter(Boolean).slice(0, max);
+  return words.join(' ').replace(/[\s,;:\-–—]+$/u, '').replace(/^["'“”‘’]+|["'“”‘’]+$/gu, '');
+}
+
+/** First sentence of the post (or the source title), trimmed to 8 words. */
+function fallbackHeadline(body, item) {
+  const cleaned = cleanForHeadline(body);
+  const first = cleaned.split(/(?<=[.!?])\s+/)[0] || '';
+  const fromBody = trimWords(first);
+  if (fromBody.split(' ').length >= 3) return fromBody;
+  return trimWords((item && item.title) || cleaned) || 'Fresh insight worth your time';
+}
+
+/**
+ * Poster headline: AI hook (4-8 words) when a provider is available, otherwise
+ * the first sentence trimmed to 8 words.
+ * @returns {Promise<{headline:string, source:'ai'|'fallback', provider:string, model:string|null, reason:string|null}>}
+ */
+async function extractHeadline(item, brand, body) {
+  const resolved = resolveProvider(brand);
+  if (!resolved.provider) {
+    return { headline: fallbackHeadline(body, item), source: 'fallback', provider: 'simulated', model: null, reason: resolved.fallbackReason };
+  }
+  try {
+    const { data, model } = await callJson(resolved.provider, prompts.posterHook(item, brand, body));
+    return { headline: trimWords(data.headline), source: 'ai', provider: resolved.provider.name, model, reason: null };
+  } catch (err) {
+    return {
+      headline: fallbackHeadline(body, item),
+      source: 'fallback',
+      provider: 'simulated',
+      model: null,
+      reason: `AI headline failed (${describeFailure(err)}); used first sentence.`,
+    };
+  }
+}
+
+module.exports = { classifyItem, generateDraft, qualityCheck, deterministicChecks, extractHeadline, fallbackHeadline };

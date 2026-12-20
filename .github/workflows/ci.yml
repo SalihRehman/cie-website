@@ -78,7 +78,12 @@ jobs:
           for i in $(seq 1 20); do curl -fs http://localhost:4000/api/health && break; sleep 1; done
           curl -fs http://localhost:4000/api/source-items > /dev/null
           curl -fs -X POST http://localhost:4000/api/source-items/1/classify > /dev/null
-          curl -fs -X POST -H "Content-Type: application/json" -d '{"platform":"x"}' http://localhost:4000/api/source-items/1/generate > /dev/null
+          curl -fs -X POST -H "Content-Type: application/json" -d '{"platform":"x"}' http://localhost:4000/api/source-items/1/generate > gen.json
+          # The draft must come with a real 1200x675 PNG poster
+          POSTER=$(node -pe 'JSON.parse(require("fs").readFileSync("gen.json")).data.poster_metadata.path')
+          curl -fs "http://localhost:4000$POSTER" -o poster.png
+          node -e 'const b=require("fs").readFileSync("poster.png"); if(b.slice(1,4).toString()!=="PNG"||b.readUInt32BE(16)!==1200||b.readUInt32BE(20)!==675){console.error("bad poster");process.exit(1)}'
+          echo "Poster OK: $POSTER"
           curl -fs -X POST http://localhost:4000/api/generated-contents/3/approve > /dev/null
           curl -fs "http://localhost:4000/api/pipeline-events?limit=5" > /dev/null
           echo "Demo smoke test passed"

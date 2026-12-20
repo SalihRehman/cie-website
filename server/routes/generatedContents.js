@@ -5,6 +5,7 @@
  *   PATCH /:id           edit body / media_url (brand owner)      -> DRAFT or NEEDS_REVIEW
  *   POST  /:id/approve   DRAFT | NEEDS_REVIEW -> APPROVED          (demo: public, brand: owner)
  *   POST  /:id/reject    DRAFT | NEEDS_REVIEW | APPROVED | FAILED -> REJECTED
+ *   POST  /:id/poster    create / change / regenerate the poster image
  *
  * Publishing routes (publish-now, schedule) live in routes/publish.js.
  */
@@ -14,7 +15,8 @@ const { HttpError, parseId, asyncHandler, logEvent } = require('../lib/http');
 const { optionalAuth, requireAuth } = require('../auth');
 const { loadAccessibleContent } = require('../lib/access');
 const { audit } = require('../lib/audit');
-const { deterministicChecks } = require('../services/contentService');
+const { deterministicChecks, extractHeadline } = require('../services/contentService');
+const posterService = require('../services/posterService');
 const { fetchItem } = require('./sourceItems');
 
 const router = express.Router();
@@ -24,7 +26,9 @@ const EDITABLE = ['DRAFT', 'NEEDS_REVIEW', 'APPROVED', 'FAILED'];
 const REJECTABLE = ['DRAFT', 'NEEDS_REVIEW', 'APPROVED', 'FAILED'];
 
 const RETURNING = `RETURNING id, source_item_id, platform, body, status, media_url,
-  qc_score::float AS qc_score, qc_passed, qc_details, ai_provider, review_reason, created_at, updated_at`;
+  qc_score::float AS qc_score, qc_passed, qc_details, ai_provider, review_reason,
+  poster_url, poster_template, poster_metadata, created_at, updated_at`;
+const POSTER_LOCKED = ['PUBLISHING', 'PUBLISHED'];
 
 // GET /api/generated-contents?limit=50   (demo rows only)
 router.get(
@@ -34,6 +38,7 @@ router.get(
     const { rows } = await query(
       `SELECT g.id, g.source_item_id, g.platform, g.body, g.status,
               g.qc_score::float AS qc_score, g.qc_passed, g.created_at, g.updated_at,
+              g.poster_url, g.poster_template, g.poster_metadata,
               s.title AS source_title
        FROM generated_contents g
        JOIN source_items s ON s.id = g.source_item_id
@@ -187,6 +192,107 @@ router.post(
     });
 
     res.json({ data: result.content, event: result.event });
+  })
+);
+
+// POST /api/generated-contents/:id/poster   body: { template?, regenerate?, headline? }
+//   - no poster yet            -> create one (201)
+//   - template only            -> re-render with the same headline (201)
+//   - regenerate: true         -> new headline (AI hook) and new image (201)
+//   - headline: "..."          -> re-render with a custom headline (201)
+//   - poster exists, no change -> return it (200)
+router.post(
+  '/:id/poster',
+  optionalAuth,
+  asyncHandler(async (req, res) => {
+    const id = parseId(req.params.id);
+    const input = req.body || {};
+    const template = posterService.readTemplate(input.template);
+    const customHeadline = posterService.readHeadline(input.headline);
+    const regenerate = input.regenerate === true;
+
+    const content = await loadAccessibleContent({ query }, id, req.user);
+    if (POSTER_LOCKED.includes(content.status)) {
+      throw new HttpError(409, `Generated content ${id} is ${content.status}; its poster can no longer change.`);
+    }
+    const previous = content.poster_metadata || {};
+    if (content.poster_url && !regenerate && !customHeadline && (!template || template === content.poster_template)) {
+      return res.json({ data: content, created: false });
+    }
+
+    const { rows } = await query(
+      `SELECT s.id, s.title, s.url, s.content, s.category, s.relevance_score::float AS relevance_score,
+              b.id AS brand_id, b.name AS brand_name, b.tone, b.audience, b.ai_provider
+       FROM source_items s LEFT JOIN brands b ON b.id = s.brand_id
+       WHERE s.id = $1`,
+      [content.source_item_id]
+    );
+    const item = rows[0];
+    const brand = item.brand_id
+      ? { id: item.brand_id, name: item.brand_name, tone: item.tone, audience: item.audience, ai_provider: item.ai_provider }
+      : null;
+
+    let headlineInfo;
+    if (customHeadline) {
+      headlineInfo = { headline: customHeadline, source: 'custom', provider: null, model: null, reason: null };
+    } else if (!regenerate && previous.headline) {
+      headlineInfo = {
+        headline: previous.headline,
+        source: previous.headline_source || 'fallback',
+        provider: previous.headline_provider || null,
+        model: previous.headline_model || null,
+        reason: null,
+      };
+    } else {
+      headlineInfo = await extractHeadline(item, brand, content.body);
+    }
+
+    const poster = await posterService.renderPoster({
+      item,
+      brand,
+      platform: content.platform,
+      headlineInfo,
+      template: template || content.poster_template || null,
+    });
+
+    let updated;
+    try {
+      updated = await withTransaction(async (client) => {
+        const current = await loadAccessibleContent(client, id, req.user, { lock: true });
+        if (POSTER_LOCKED.includes(current.status)) {
+          throw new HttpError(409, `Generated content ${id} is ${current.status}; its poster can no longer change.`);
+        }
+        const result = await client.query(
+          `UPDATE generated_contents
+           SET poster_url = $2, poster_template = $3, poster_metadata = $4::jsonb, updated_at = NOW()
+           WHERE id = $1 ${RETURNING}`,
+          [id, poster.poster_url, poster.poster_template, JSON.stringify(poster.poster_metadata)]
+        );
+        if (req.user && current.brand_id !== null) {
+          await audit(client, {
+            userId: req.user.id,
+            action: content.poster_url ? 'poster.regenerated' : 'poster.created',
+            entity: 'generated_content',
+            entityId: id,
+            payload: { template: poster.poster_template, headline_source: headlineInfo.source, platform: current.platform },
+          });
+        }
+        await logEvent(client, current.source_item_id, 'POSTER_GENERATED', {
+          generated_content_id: id,
+          platform: current.platform,
+          template: poster.poster_template,
+          headline: headlineInfo.headline,
+        });
+        return result.rows[0];
+      });
+    } catch (err) {
+      posterService.removePosterFile(poster.poster_metadata);
+      throw err;
+    }
+
+    // The old image is no longer referenced.
+    if (previous.file && previous.file !== poster.poster_metadata.file) posterService.removePosterFile(previous);
+    res.status(201).json({ data: updated, created: true });
   })
 );
 

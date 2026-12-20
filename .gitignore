@@ -8,6 +8,9 @@ node_modules/
 server/.env
 client/.env
 
+# Generated posters (created at runtime)
+server/uploads/
+
 # Builds
 build/
 dist/

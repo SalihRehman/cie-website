@@ -7,6 +7,7 @@ const EVENT_META = {
   SOURCE_DISCOVERED: { icon: 'rss', label: 'Source discovered', tone: 'info' },
   CLASSIFIED: { icon: 'tag', label: 'Classified', tone: 'primary' },
   GENERATED: { icon: 'sparkles', label: 'Draft generated', tone: 'accent' },
+  POSTER_GENERATED: { icon: 'image', label: 'Poster generated', tone: 'accent' },
   QC_PASSED: { icon: 'shield', label: 'QC passed', tone: 'success' },
   QC_FAILED: { icon: 'alert', label: 'QC flagged → needs review', tone: 'warning' },
   APPROVED: { icon: 'checkCircle', label: 'Approved', tone: 'success' },
@@ -31,6 +32,8 @@ function describe(event) {
       const reason = p.reason || (failed.length ? failed.join(', ') : '');
       return `${platformLabel(p.platform)} · score ${score(p.score)}${reason ? ` · ${reason}` : ''}`;
     }
+    case 'POSTER_GENERATED':
+      return `${platformLabel(p.platform)}${p.template ? ` · ${p.template}` : ''}${p.headline ? ` · “${p.headline}”` : ''}`;
     case 'APPROVED':
       return `${platformLabel(p.platform)} · from ${String(p.previous_status || 'draft').replace('_', ' ').toLowerCase()}`;
     default:

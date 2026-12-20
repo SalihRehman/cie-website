@@ -17,6 +17,8 @@ const { optionalAuth } = require('../auth');
 const { loadAccessibleSourceItem } = require('../lib/access');
 const { audit } = require('../lib/audit');
 const contentService = require('../services/contentService');
+const posterService = require('../services/posterService');
+const { effectiveMediaUrl } = require('../lib/platformRules');
 
 const router = express.Router();
 
@@ -42,6 +44,9 @@ const SELECT_ITEMS = `
           'qc_details', g.qc_details,
           'ai_provider', g.ai_provider,
           'review_reason', g.review_reason,
+          'poster_url', g.poster_url,
+          'poster_template', g.poster_template,
+          'poster_metadata', g.poster_metadata,
           'created_at', g.created_at,
           'updated_at', g.updated_at
         ) ORDER BY g.created_at, g.id
@@ -158,6 +163,7 @@ router.post(
 
 // POST /api/source-items/:id/generate
 //   body: { "platform": "x" }  or  { "platforms": ["linkedin","x"], "media_url": "https://..." }
+//   optional: "poster": false (skip the poster), "poster_template": "bold|gradient|glass|stripe|minimal"
 router.post(
   '/:id/generate',
   optionalAuth,
@@ -175,6 +181,8 @@ router.post(
     if (invalid) throw new HttpError(400, `Invalid platform "${invalid}". Use one of: ${PLATFORMS.join(', ')}.`);
     const mediaUrl = body.media_url ? String(body.media_url).trim() : null;
     if (mediaUrl && !/^https:\/\//i.test(mediaUrl)) throw new HttpError(400, 'media_url must be an https:// URL.');
+    const wantPoster = body.poster !== false;
+    const posterTemplate = posterService.readTemplate(body.poster_template);
 
     const item = await loadAccessibleSourceItem({ query }, id, req.user);
     if (item.status === 'NEW') {
@@ -182,17 +190,33 @@ router.post(
     }
     const brand = await loadBrandForItem({ query }, item);
 
-    // AI work first (no locks held).
+    // AI + poster work first (no locks held).
     const drafts = [];
+    let headlineInfo = null;
     for (const platform of platforms) {
       const draft = await contentService.generateDraft(item, brand, platform);
+
+      // One poster headline per request (from the first draft), one poster per platform size.
+      let poster = null;
+      let posterError = null;
+      if (wantPoster) {
+        try {
+          if (!headlineInfo) headlineInfo = await contentService.extractHeadline(item, brand, draft.body);
+          poster = await posterService.renderPoster({ item, brand, platform, headlineInfo, template: posterTemplate });
+        } catch (err) {
+          posterError = err.message;
+          console.error(`[poster] generation failed for item ${id} (${platform}):`, err.message);
+        }
+      }
+
       const qc = await contentService.qualityCheck(item, brand, platform, draft.body, {
         relevanceScore: item.relevance_score,
-        mediaUrl,
+        mediaUrl: effectiveMediaUrl({ media_url: mediaUrl, poster_url: poster && poster.poster_url }),
       });
       const reviewReason = draft.review_reason || qc.review_reason || (qc.passed ? null : `QC failed: ${qc.failed.join('; ')}`);
-      drafts.push({ platform, draft, qc, status: qc.passed && !draft.fallback ? 'DRAFT' : 'NEEDS_REVIEW', reviewReason });
+      drafts.push({ platform, draft, qc, poster, posterError, status: qc.passed && !draft.fallback ? 'DRAFT' : 'NEEDS_REVIEW', reviewReason });
     }
+    const cleanupPosters = () => drafts.forEach((d) => d.poster && posterService.removePosterFile(d.poster.poster_metadata));
 
     const result = await withTransaction(async (client) => {
       const locked = await lockItem(client, id);
@@ -204,11 +228,11 @@ router.post(
         const { rows } = await client.query(
           `INSERT INTO generated_contents
              (source_item_id, platform, body, status, qc_score, qc_passed, qc_details, media_url,
-              ai_provider, ai_model, review_reason)
-           VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8, $9, $10, $11)
+              ai_provider, ai_model, review_reason, poster_url, poster_template, poster_metadata)
+           VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8, $9, $10, $11, $12, $13, $14::jsonb)
            RETURNING id, source_item_id, platform, body, status, media_url,
                      qc_score::float AS qc_score, qc_passed, qc_details, ai_provider, review_reason,
-                     created_at, updated_at`,
+                     poster_url, poster_template, poster_metadata, created_at, updated_at`,
           [
             id,
             d.platform,
@@ -221,6 +245,9 @@ router.post(
             d.draft.provider,
             d.draft.model || null,
             d.reviewReason,
+            d.poster ? d.poster.poster_url : null,
+            d.poster ? d.poster.poster_template : null,
+            d.poster ? JSON.stringify(d.poster.poster_metadata) : d.posterError ? JSON.stringify({ error: d.posterError }) : null,
           ]
         );
         const content = rows[0];
@@ -233,6 +260,7 @@ router.post(
           characters: d.draft.body.length,
           provider: d.draft.provider,
           model: d.draft.model,
+          poster_template: d.poster ? d.poster.poster_template : undefined,
         });
         lastEvent = await logEvent(client, id, d.qc.passed ? 'QC_PASSED' : 'QC_FAILED', {
           generated_content_id: content.id,
@@ -258,6 +286,9 @@ router.post(
         });
       }
       return { contents, event: lastEvent };
+    }).catch((err) => {
+      cleanupPosters();
+      throw err;
     });
 
     const updated = await fetchItem({ query }, id);
